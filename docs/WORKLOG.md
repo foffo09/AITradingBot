@@ -1,5 +1,12 @@
 # Registro del lavoro
 
+## 30 novembre (pomeriggio) — Claude: timeframe, indicatori, controvalore EUR (`63aef38`, non pubblicato)
+
+Aggiunti M30/H4/MN1, MACD/Bollinger/ATR/Stocastico (funzioni causali in `src/data/indicators.py`, test a mano e
+anti look-ahead), controvalore EUR dei conti MT5 non in euro dal tick del broker. Prova nel browser dei nuovi
+pannelli. pytest 950/2, Vitest 91. Stato: V1 in attesa di verifica Windows (7/15 PASS su Mac). Push in attesa
+di autorizzazione del proprietario.
+
 ## 30 novembre — Claude: conto MT5 in euro, 10.000 USD, grafici (PR #11)
 
 Cause trovate: (1) dopo "Verifica MetaTrader 5" l'app restava nel contesto Demo, quindi mostrava il conto

@@ -46,6 +46,33 @@ Nessun merge su `main`, nessuna release. Trading reale disattivato, MT5 solo let
 | Ledger SQLite senza versione né backup | `PRAGMA user_version = 1`, `quick_check` e backup SQLite prima di migrare; un ledger più recente viene rifiutato senza toccarlo | `tests/test_ledger_schema.py` |
 | MetaTrader5 assente dai NOTICE | nota nel generatore e nel file: licenza dichiarata MIT su PyPI, modulo binario nativo, redistribuzione da confermare | `THIRD_PARTY_NOTICES.md` |
 
+## Stato V1 al 30/11 — **V1 IN ATTESA DI VERIFICA WINDOWS**
+
+Criteri del mandato "MASTER PROMPT V1" (15). Conteggio: **7/15 PASS — verificato su Mac**, 0/15 verificati su
+Windows dall'utente. Non è una stima: è il numero di righe PASS sotto.
+
+| # | Criterio | Stato | Evidenza |
+|---|---|---|---|
+| 1 | Avvio/arresto affidabile | PASS — verificato su Mac; CI Windows (runner, non l'utente) | `test_local_runtime.py`, launcher e desktop nella CI su `06a692f` |
+| 2 | Grafici con dati e provenienza corretti | Demo PASS su Mac; MT5 DA VERIFICARE SU WINDOWS | prova nel browser; `test_synthetic_demo_candles_are_continuous_and_ohlc_consistent` |
+| 3 | Simboli e timeframe | PASS su Mac (M1…MN1, simboli broker); MT5 DA VERIFICARE SU WINDOWS | `test_every_app_interval_maps_to_its_mt5_timeframe` |
+| 4 | Indicatori verificati | PASS — verificato su Mac | `tests/test_indicators.py` (valori calcolati a mano, nessun look-ahead) |
+| 5 | EUR e valuta nativa | PASS su Mac (test); MT5 reale DA VERIFICARE SU WINDOWS | `format.test.ts`, `test_usd_account_gets_eur_rate_only_from_a_fresh_broker_eurusd_tick` |
+| 6 | MT5 si connette su Windows | DA VERIFICARE SU WINDOWS | procedura in `INSTALLATION_WINDOWS.md` |
+| 7 | Saldi e prezzi coerenti con MT5 | DA VERIFICARE SU WINDOWS | idem, passi 5–8 |
+| 8 | Strategie riproducibili e spiegabili | PARZIALE: SMA/EMA con proposta motivata; altre strategie **non** implementate | `AGENTS.md` vieta nuove strategie senza decisione: serve il via libera del proprietario |
+| 9 | Backtest con costi, senza look-ahead | PASS — verificato su Mac | commissioni/spread/slippage in `src/backtesting/engine.py`, walk-forward, `test_backtesting.py` |
+| 10 | Rischio applicato dal backend | PASS — verificato su Mac | `src/risk/`, 16 test in `test_risk_manager.py` |
+| 11 | Demo e Simulazione separati | PASS — verificato su Mac | test parametrizzati sui contesti, `test_demo_virtual_capital_never_appears_in_the_mt5_context` |
+| 12 | Test automatici | PASS su Mac: pytest 950/2 saltati, Vitest 91, tsc, ESLint, build, Ruff, cargo test 4; CI su `63aef38` NON VERIFICATO (non pubblicato) | |
+| 13 | Test Windows dell'utente | DA VERIFICARE SU WINDOWS | |
+| 14 | Nessun errore bloccante nascosto | APERTO, dichiarato: ora del server MT5 ≠ UTC scarta le candele | serve l'output dello script |
+| 15 | Ordini e automazione disabilitati | PASS — verificato su Mac | nessuna chiamata d'ordine nel codice; `test_connecting_and_reading_mt5_leaves_automation_stopped…` |
+
+Aggiunte del 30/11 (`63aef38`): timeframe M30/H4/MN1; MACD, Bollinger, ATR, Stocastico in pannelli dedicati;
+controvalore EUR per conti non in euro solo dal tick EUR<valuta> del broker (coppia, fonte, ora), altrimenti N/D.
+Notion non connesso; nessun altro agente AI raggiungibile da questa sessione.
+
 ## Correzioni del 30/11 (prova del proprietario con MT5 Demo)
 | Problema osservato | Causa | Correzione | Test |
 |---|---|---|---|

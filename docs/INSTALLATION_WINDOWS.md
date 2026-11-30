@@ -68,7 +68,12 @@ Lo script è solo lettura: non invia ordini, non tocca posizioni e non attiva au
    fornisce compare come `N/D`, mai come 0. In **Mercati** lo strumento predefinito è EURUSD; se il broker usa
    un suffisso (es. `EURUSD.m`) scrivilo in "Simbolo broker" e premi Invio.
 
-Nell'issue #9 basta scrivere "passi 5–7 OK" oppure quale valore non coincide. Non incollare né il numero di
+8. In **Mercati**, contesto MetaTrader 5: prova gli intervalli 30 min, 4 ore e 1 mese e attiva MACD, ATR,
+   Bollinger e Stocastico. Atteso: candele con 5 decimali (3 per le coppie JPY), indicatori nei loro pannelli,
+   N/D nelle prime barre. Se il conto non è in euro, sotto Balance compare "≈ … €" con coppia e ora del cambio,
+   oppure "Controvalore EUR: N/D".
+
+Nell'issue #9 basta scrivere "passi 5–8 OK" oppure quale valore non coincide. Non incollare né il numero di
 conto né la password: l'app non li chiede e non li mostra.
 
 Come leggere i `FAIL` più probabili:
