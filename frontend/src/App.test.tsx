@@ -771,6 +771,23 @@ describe("MetaTrader 5 in sola lettura", () => {
     await userEvent.click(screen.getByRole("button", { name: /Aggiorna dati/ }));
     await waitFor(() => expect(balance()).toContain("987,65 €"));
   });
+  it("conto MT5 in USD: valuta nativa più controvalore EUR solo con cambio broker verificato", async () => {
+    const usd = mt5State(1080.1, "USD");
+    (usd.account as Record<string, unknown>).eur_conversion = {rate: 1.0801, pair: "EURUSD", source: "MetaTrader 5 terminal tick", timestamp: "2026-11-30T09:00:00+00:00"};
+    withRoutes({"/state": usd});
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    const balance = () => screen.getByText("Balance").closest("article")!.textContent?.replace(/\s/g, " ") ?? "";
+    await waitFor(() => expect(balance()).toContain("1.080,10 USD"));
+    expect(balance()).toContain("≈ 1.000,00 €");
+    expect(balance()).toContain("EURUSD 1,08010");
+    const noRate = mt5State(1080.1, "USD");
+    (noRate.account as Record<string, unknown>).eur_conversion = null;
+    withRoutes({"/state": noRate});
+    await userEvent.click(screen.getByRole("button", { name: /Aggiorna dati/ }));
+    await waitFor(() => expect(balance()).toContain("Controvalore EUR: N/D"));
+    expect(balance()).toContain("1.080,10 USD");
+  });
   it("conto MT5 non leggibile: N/D, mai il capitale virtuale", async () => {
     withRoutes({"/state?context=demo": demoState, "/state?context=mt5": {...mt5State(0, null), connection: {status: "unavailable", reason: "Worker timed out."}}});
     render(<App />);

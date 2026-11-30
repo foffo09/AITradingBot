@@ -202,6 +202,15 @@ it('conserva serie Python e rifiuta indicatori con punti non finiti o fuori dall
   expect(()=>parseMarket({...base,indicators:[{...indicator,points:[{time:1700000001,value:10}]}]})).toThrow();
 });
 
+it('accetta i pannelli MACD e ATR, rifiuta pannelli sconosciuti', () => {
+  const base = {api_version:'1', context:'mt5',symbol:'EURUSD', interval:'4Hour',status:'ready',source:'MetaTrader 5 terminal',quote:null,bars:[{time:1700000000,open:1.1,high:1.2,low:1.0,close:1.15,volume:1}]};
+  const point = [{time:1700000000,value:0.001}];
+  const macd = {id:'macd',label:'MACD',pane:'macd',unit:'N/D',method:'MACD',parameters:{fast:12,slow:26,signal:9},points:point};
+  const atr = {id:'atr14',label:'ATR14',pane:'atr',unit:'N/D',method:'Wilder ATR',parameters:{window:14},points:point};
+  expect(parseMarket({...base,indicators:[macd,atr]}).indicators?.map(i=>i.pane)).toEqual(['macd','atr']);
+  expect(()=>parseMarket({...base,indicators:[{...macd,pane:'volume'}]})).toThrow();
+});
+
 it('libera una richiesta dopo rifiuto definitivo, conserva 409 ambiguo', async () => {
   const {api} = await import('./api');
   localStorage.clear();

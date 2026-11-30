@@ -323,7 +323,9 @@ def test_market_indicators_and_backtest_sample_are_explicit(tmp_path):
     h = authorize(c)
     market = c.get('/api/v1/market?context=demo&symbol=AAPL').json()
     indicators = {item['id']: item for item in market['indicators']}
-    assert set(indicators) == {'sma10', 'sma30', 'ema9', 'ema21', 'ema50', 'rsi14'}
+    assert set(indicators) == {'sma10', 'sma30', 'ema9', 'ema21', 'ema50', 'rsi14', 'bb_upper', 'bb_middle', 'bb_lower',
+                               'stoch_k', 'stoch_d', 'macd', 'macd_signal', 'macd_hist', 'atr14'}
+    assert indicators['macd']['pane'] == 'macd' and indicators['atr14']['pane'] == 'atr' and indicators['stoch_k']['unit'] == 'index'
     assert indicators['sma10']['points'][0]['value'] is None
     assert indicators['rsi14']['method'] == 'Wilder EWM'
     result = c.post('/api/v1/backtest', json={'context': 'demo', 'symbol': 'AAPL'}, headers=h).json()

@@ -31,6 +31,7 @@ from src.broker.alpaca_client import AlpacaClient
 from src.broker.mt5_readonly import MT5ReadError
 from src.broker.mt5_process import MT5Process
 from src.trading.offline_executor import OfflineExecutor, OfflineExecutionError
+from src.data import indicators
 from src.data.instruments import INSTRUMENTS, MT5_SYMBOLS
 from src.data.market_data import generate_demo_prices
 from src.simulation.ledger import SimulationLedger, IdempotencyConflictError
@@ -114,17 +115,29 @@ def _indicators(data, currency):
     """Chart diagnostics reuse the causal strategy calculations, not UI formulas."""
     sma = MovingAverageStrategy().generate_signals(data)
     ema = EMACrossoverStrategy().generate_signals(data)
-    result = []
-    for identity, column, values, window, method in (
-        ('sma10', 'short_ma', sma, 10, 'SMA'), ('sma30', 'long_ma', sma, 30, 'SMA'),
-        ('ema9', 'short_ma', ema, 9, 'EMA'), ('ema21', 'long_ma', ema, 21, 'EMA'),
-        ('ema50', 'ema50', ema, 50, 'EMA'), ('rsi14', 'rsi14', ema, 14, 'Wilder EWM'),
-    ):
-        result.append(dict(id=identity, label=identity.upper(), pane='rsi' if identity == 'rsi14' else 'price',
-            unit='index' if identity == 'rsi14' else currency, method=method, parameters={'window': window},
-            points=[{'time': int(pd.Timestamp(timestamp).timestamp()), 'value': float(value) if pd.notna(value) and math.isfinite(value) else None}
-                for timestamp, value in zip(data['timestamp'], values[column])]))
-    return result
+    high, low, close = data['high'], data['low'], data['close']
+    macd_frame, bands, stoch = indicators.macd(close), indicators.bollinger(close), indicators.stochastic(high, low, close)
+    rows = (
+        ('sma10', 'SMA10', sma['short_ma'], 'price', currency, 'SMA', {'window': 10}),
+        ('sma30', 'SMA30', sma['long_ma'], 'price', currency, 'SMA', {'window': 30}),
+        ('ema9', 'EMA9', ema['short_ma'], 'price', currency, 'EMA', {'window': 9}),
+        ('ema21', 'EMA21', ema['long_ma'], 'price', currency, 'EMA', {'window': 21}),
+        ('ema50', 'EMA50', ema['ema50'], 'price', currency, 'EMA', {'window': 50}),
+        ('bb_upper', 'BB20 sup', bands['upper'], 'price', currency, 'Bollinger', {'window': 20, 'width': 2}),
+        ('bb_middle', 'BB20 media', bands['middle'], 'price', currency, 'Bollinger', {'window': 20, 'width': 2}),
+        ('bb_lower', 'BB20 inf', bands['lower'], 'price', currency, 'Bollinger', {'window': 20, 'width': 2}),
+        ('rsi14', 'RSI14', ema['rsi14'], 'rsi', 'index', 'Wilder EWM', {'window': 14}),
+        ('stoch_k', 'Stoch %K', stoch['k'], 'rsi', 'index', 'Stochastic', {'window': 14, 'smooth': 3}),
+        ('stoch_d', 'Stoch %D', stoch['d'], 'rsi', 'index', 'Stochastic', {'window': 14, 'smooth': 3}),
+        ('macd', 'MACD', macd_frame['macd'], 'macd', currency, 'MACD', {'fast': 12, 'slow': 26, 'signal': 9}),
+        ('macd_signal', 'MACD segnale', macd_frame['signal'], 'macd', currency, 'MACD', {'fast': 12, 'slow': 26, 'signal': 9}),
+        ('macd_hist', 'MACD istogramma', macd_frame['histogram'], 'macd', currency, 'MACD', {'fast': 12, 'slow': 26, 'signal': 9}),
+        ('atr14', 'ATR14', indicators.atr(high, low, close), 'atr', currency, 'Wilder ATR', {'window': 14}),
+    )
+    return [dict(id=identity, label=label, pane=pane, unit=unit, method=method, parameters=parameters,
+                 points=[{'time': int(pd.Timestamp(timestamp).timestamp()), 'value': float(value) if pd.notna(value) and math.isfinite(value) else None}
+                         for timestamp, value in zip(data['timestamp'], values)])
+            for identity, label, values, pane, unit, method, parameters in rows]
 
 
 def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -> FastAPI:
@@ -365,7 +378,7 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
         if context in paths:
             data = generate_demo_prices(symbol, periods=200)
             # Demo timestamps follow the requested interval; values remain explicitly fictitious.
-            frequency = {'1Min': 'min', '5Min': '5min', '15Min': '15min', '1Hour': 'h', '1Day': 'D', '1Week': '7D'}[interval]
+            frequency = {'1Min': 'min', '5Min': '5min', '15Min': '15min', '30Min': '30min', '1Hour': 'h', '4Hour': '4h', '1Day': 'D', '1Week': '7D', '1Month': '30D'}[interval]
             data['timestamp'] = pd.date_range(end=pd.Timestamp.now(tz='UTC').floor('s'), periods=len(data), freq=frequency)
             data.attrs.update(source='synthetic-demo', quality='synthetic', interval=interval, price_digits=2)
             return data

@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, AfterValidator, mo
 
 Context = Literal['demo', 'simulation', 'paper', 'mt5']
 LocalContext = Literal['demo', 'simulation']
-Interval = Literal['1Min', '5Min', '15Min', '1Hour', '1Day', '1Week']
+Interval = Literal['1Min', '5Min', '15Min', '30Min', '1Hour', '4Hour', '1Day', '1Week', '1Month']
 Number = Annotated[float, Field(allow_inf_nan=False)]
 Price = Annotated[Number, Field(gt=0)]
 def _finite_record(value):
@@ -130,7 +130,7 @@ class Point(Output):
 class Indicator(Output):
     id: str
     label: str
-    pane: Literal['price', 'rsi']
+    pane: Literal['price', 'rsi', 'macd', 'atr']
     unit: str
     method: str
     parameters: Record

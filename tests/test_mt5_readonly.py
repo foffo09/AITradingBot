@@ -272,3 +272,37 @@ def test_reader_and_worker_expose_no_write_operation():
         source = Path(module.__file__).read_text(encoding='utf-8')
         assert not [name for name in forbidden if name in source], module.__name__
     assert mt5_process._OPERATIONS == {'connect', 'snapshot', 'latest_quote', 'market_data', 'close'}
+
+
+@pytest.mark.parametrize('interval,constant', [('30Min', 'TIMEFRAME_M30'), ('4Hour', 'TIMEFRAME_H4'),
+                                               ('1Month', 'TIMEFRAME_MN1'), ('1Day', 'TIMEFRAME_D1')])
+def test_every_app_interval_maps_to_its_mt5_timeframe(terminal, interval, constant):
+    reader, state = terminal
+    seen = []
+    setattr(reader._module, constant, 777)
+    reader._module.copy_rates_from_pos = lambda symbol, frame, start, count: seen.append(frame) or state.rows
+    assert reader.market_data('EURUSD', interval).attrs['interval'] == interval
+    assert seen == [777]
+
+
+def test_eur_account_needs_no_conversion(terminal):
+    reader, state = terminal
+    state.account.currency = 'EUR'
+    conversion = reader.snapshot()['account']['eur_conversion']
+    assert conversion == {'rate': 1.0, 'pair': None, 'source': 'native EUR account', 'timestamp': None}
+
+
+def test_usd_account_gets_eur_rate_only_from_a_fresh_broker_eurusd_tick(terminal):
+    reader, state = terminal
+    seen = []
+    tick = reader._module.symbol_info_tick
+    reader._module.symbol_info_tick = lambda symbol: seen.append(symbol) or tick(symbol)
+    state.tick.bid, state.tick.ask = 1.08, 1.0802
+    account = reader.snapshot()['account']
+    assert 'EURUSD' in seen
+    conversion = account['eur_conversion']
+    assert conversion['pair'] == 'EURUSD' and conversion['rate'] == pytest.approx(1.0801)
+    assert conversion['timestamp'] and conversion['source'].startswith('MetaTrader 5 terminal')
+    assert account['balance'] == 1000, 'native balance untouched'
+    state.tick.time_msc -= 10 * 60 * 1000
+    assert reader.snapshot()['account']['eur_conversion'] is None, 'stale rate -> N/D, never a guess'

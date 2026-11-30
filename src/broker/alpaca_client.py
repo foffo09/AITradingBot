@@ -353,9 +353,12 @@ class AlpacaClient:
             "1Min": TimeFrame.Minute,
             "5Min": TimeFrame(5, TimeFrameUnit.Minute),
             "15Min": TimeFrame(15, TimeFrameUnit.Minute),
+            "30Min": TimeFrame(30, TimeFrameUnit.Minute),
             "1Hour": TimeFrame.Hour,
+            "4Hour": TimeFrame(4, TimeFrameUnit.Hour),
             "1Day": TimeFrame.Day,
             "1Week": TimeFrame.Week,
+            "1Month": TimeFrame.Month,
         }
         try:
             return frames[interval]
@@ -393,7 +396,8 @@ class AlpacaClient:
                 raise ValueError("Incremental market-data start cannot be in the future.")
         try:
             frame = self._timeframe(timeframe)
-            interval_minutes = {"1Min": 1, "5Min": 5, "15Min": 15, "1Hour": 60, "1Day": 390, "1Week": 1950}[timeframe]
+            interval_minutes = {"1Min": 1, "5Min": 5, "15Min": 15, "30Min": 30, "1Hour": 60, "4Hour": 240, "1Day": 390,
+                                "1Week": 1950, "1Month": 8190}[timeframe]
             market_days = period_days[period] if is_crypto else period_days[period] * 5 / 7
             hours_per_day = 24 if is_crypto else 6.5
             expected_bars = market_days * hours_per_day * 60 / interval_minutes

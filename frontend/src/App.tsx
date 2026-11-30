@@ -619,6 +619,13 @@ function Mt5Account({ state }: { state: State | null }) {
   const account = state?.account;
   const connected = state?.connection.status === "connected";
   const currency = typeof account?.currency === "string" ? account.currency : undefined;
+  // EUR display value: only from the broker's own fresh EUR<ccy> rate (backend), never a guessed one.
+  const conversion = account?.eur_conversion && typeof account.eur_conversion === "object" ? account.eur_conversion as RecordData : null;
+  const rate = typeof conversion?.rate === "number" && conversion.rate > 0 ? conversion.rate : null;
+  const inEur = (value: unknown) =>
+    currency === undefined || currency === "EUR" ? "Terminale MT5"
+      : rate === null || typeof conversion?.pair !== "string" ? "Controvalore EUR: N/D (nessun cambio verificato)"
+        : typeof value === "number" ? `≈ ${money(value / rate, "EUR")} · ${conversion.pair} ${price(rate, 5)} · ${instant(conversion.timestamp)}` : "Controvalore EUR: N/D";
   return (
     <section className="panel">
       <div className="panel-heading">
@@ -638,8 +645,8 @@ function Mt5Account({ state }: { state: State | null }) {
         <Metric label="Server" value={null} caption={typeof account?.server === "string" ? account.server : "N/D"} />
         <Metric label="Broker" value={null} caption={typeof account?.company === "string" ? account.company : "N/D"} />
         <Metric label="Tipo conto" value={null} caption={account?.trade_mode === "demo" ? "Demo (verificato dal terminale)" : "N/D"} />
-        <Metric label="Balance" value={account?.balance ?? account?.cash} currency={currency ?? ""} caption="Terminale MT5" />
-        <Metric label="Equity" value={account?.equity} currency={currency ?? ""} caption="Terminale MT5" />
+        <Metric label="Balance" value={account?.balance ?? account?.cash} currency={currency ?? ""} caption={inEur(account?.balance ?? account?.cash)} />
+        <Metric label="Equity" value={account?.equity} currency={currency ?? ""} caption={inEur(account?.equity)} />
         <Metric label="Profitto" value={account?.profit} currency={currency ?? ""} caption="Posizioni aperte" />
         <Metric label="Margine" value={account?.margin} currency={currency ?? ""} caption="Terminale MT5" />
         <Metric label="Margine libero" value={account?.margin_free} currency={currency ?? ""} caption="Terminale MT5" />
@@ -1219,9 +1226,12 @@ export default function App() {
               ["1Min", "1 min"],
               ["5Min", "5 min"],
               ["15Min", "15 min"],
+              ["30Min", "30 min"],
               ["1Hour", "1 ora"],
+              ["4Hour", "4 ore"],
               ["1Day", "1 giorno"],
               ["1Week", "1 settimana"],
+              ["1Month", "1 mese"],
             ].map(([value, label]) => (
               <option key={value} value={value}>
                 {label}

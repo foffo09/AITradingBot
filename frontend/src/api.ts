@@ -23,8 +23,9 @@ export interface Bar {
   close: number;
   volume: number;
 }
+export type IndicatorPane = "price" | "rsi" | "macd" | "atr";
 export interface Indicator {
-  id: string; label: string; pane: "price" | "rsi"; unit: string; method: string;
+  id: string; label: string; pane: IndicatorPane; unit: string; method: string;
   parameters: RecordData; points: {time:number;value:number|null}[];
 }
 export interface Market {
@@ -226,7 +227,7 @@ export function parseMarket(value: unknown): Market {
   const ids = new Set<string>();
   const indicators = records(d.indicators ?? []).map(i => {
     const id = string(i.id);
-    if (ids.has(id) || (i.pane !== "price" && i.pane !== "rsi")) invalid();
+    if (ids.has(id) || !(["price", "rsi", "macd", "atr"] as unknown[]).includes(i.pane)) invalid();
     ids.add(id);
     let last = -Infinity;
     const points = records(i.points).map(p => {
@@ -235,7 +236,7 @@ export function parseMarket(value: unknown): Market {
       last = time;
       return {time,value};
     });
-    return {id,label:string(i.label),pane:i.pane as "price"|"rsi",unit:string(i.unit),method:string(i.method),parameters:object(i.parameters),points};
+    return {id,label:string(i.label),pane:i.pane as IndicatorPane,unit:string(i.unit),method:string(i.method),parameters:object(i.parameters),points};
   });
   return {
     indicators,

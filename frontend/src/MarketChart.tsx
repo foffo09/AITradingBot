@@ -87,12 +87,15 @@ export default function MarketChart({
         color: b.close >= b.open ? "#35c6a46b" : "#f3778d6b",
       })),
     );
+    // Price overlays share pane 0 (volume is pane 1); each enabled oscillator group gets the next free pane.
+    const paneIndex = new Map<string, number>([["price", 0]]);
     for (const [index, indicator] of indicators.entries()) {
       if (!enabled.includes(indicator.id)) continue;
-      const line = c.addSeries(LineSeries, { color: ["#a78bfa", "#60a5fa", "#f6c85f", "#fa9fb5", "#8dd3c7", "#b3a2cf"][index % 6], lineWidth: 2, title: indicator.label }, indicator.pane === "rsi" ? 2 : 0);
+      if (!paneIndex.has(indicator.pane)) paneIndex.set(indicator.pane, paneIndex.size + 1);
+      const line = c.addSeries(LineSeries, { color: ["#a78bfa", "#60a5fa", "#f6c85f", "#fa9fb5", "#8dd3c7", "#b3a2cf"][index % 6], lineWidth: 2, title: indicator.label }, paneIndex.get(indicator.pane));
       line.setData(indicator.points.map(p => p.value === null ? {time:p.time as UTCTimestamp} : {time:p.time as UTCTimestamp,value:p.value}));
     }
-    c.panes()[2]?.setHeight(100);
+    for (const pane of c.panes().slice(2)) pane.setHeight(100);
     c.panes()[0]?.setHeight(290);
     c.panes()[1]?.setHeight(100);
     const rangeCache = ranges.current;

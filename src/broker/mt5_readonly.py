@@ -158,14 +158,28 @@ class MT5ReadOnly:
                 return float(value) if isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value) else None
             details = {name: optional(name) for name in ('profit', 'margin', 'margin_free', 'margin_level')}
             company = getattr(account, 'company', None)
+            eur = self._eur_conversion(account.currency.strip())
             return {'connection': {'status': 'connected', 'reason': self._reason},
                     'account': {'cash': cash, 'balance': cash, 'equity': equity, **details, 'currency': account.currency,
                                 'server': account.server, 'trade_mode': 'demo',
                                 'company': company.strip() if isinstance(company, str) and company.strip() else None,
+                                'eur_conversion': eur,
                                 'source': SOURCE, 'updated_at': _now_iso()},
                     'positions': positions, 'orders': orders}
         except Exception:
             return {'connection': {'status': 'unavailable', 'reason': 'Terminal account or snapshot is not verifiable.'}, 'account': None, 'positions': [], 'orders': []}
+
+    def _eur_conversion(self, currency):
+        """EUR display value for a non-EUR account, only from a fresh broker EUR<ccy> tick; otherwise None (N/D)."""
+        if currency == 'EUR':
+            return {'rate': 1.0, 'pair': None, 'source': 'native EUR account', 'timestamp': None}
+        pair = f'EUR{currency}'
+        try:
+            quote = self.latest_quote(pair)
+        except MT5ReadError:
+            return None
+        # rate = units of account currency per 1 EUR (mid); EUR value = amount / rate.
+        return {'rate': quote['price'], 'pair': pair, 'source': quote['source'], 'timestamp': quote['timestamp']}
 
     def latest_quote(self, symbol):
         import pandas as pd
@@ -196,7 +210,8 @@ class MT5ReadOnly:
         import pandas as pd
         try:
             terminal = self._terminal()
-            name = {'1Min': 'TIMEFRAME_M1', '5Min': 'TIMEFRAME_M5', '15Min': 'TIMEFRAME_M15', '1Hour': 'TIMEFRAME_H1', '1Day': 'TIMEFRAME_D1', '1Week': 'TIMEFRAME_W1'}[interval]
+            name = {'1Min': 'TIMEFRAME_M1', '5Min': 'TIMEFRAME_M5', '15Min': 'TIMEFRAME_M15', '30Min': 'TIMEFRAME_M30', '1Hour': 'TIMEFRAME_H1',
+                    '4Hour': 'TIMEFRAME_H4', '1Day': 'TIMEFRAME_D1', '1Week': 'TIMEFRAME_W1', '1Month': 'TIMEFRAME_MN1'}[interval]
             rates = terminal.copy_rates_from_pos(symbol, getattr(terminal, name), 0, 200)
             if rates is None or not len(rates):
                 raise MT5ReadError('Terminal bars unavailable.')
