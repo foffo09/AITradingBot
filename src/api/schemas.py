@@ -170,8 +170,8 @@ class BacktestResponse(Versioned):
     context: Context
     symbol: str
     source: str
-    strategy: Literal['sma']
-    parameters: dict[str, int]
+    strategy: Literal['sma', 'rsi', 'macd', 'bollinger', 'breakout']
+    parameters: dict[str, int | float]
     interval: Literal['1Day']
     sample: Sample
     validation: BacktestValidation

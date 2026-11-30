@@ -367,3 +367,26 @@ def test_definitive_risk_rejection_is_distinct_from_idempotency_conflict(tmp_pat
     conflict = c.post('/api/v1/local-trades', json={**body, 'quantity': 2}, headers=h)
     assert conflict.status_code == 409
     assert conflict.headers.get('X-Request-Outcome') != 'rejected'
+
+
+@pytest.mark.parametrize('strategy,parameters', [('rsi', {'window': 14, 'oversold': 30, 'overbought': 70}),
+                                                 ('macd', {}), ('bollinger', {'window': 20, 'width': 2}),
+                                                 ('breakout', {'window': 20, 'exit_window': 10})])
+def test_backtest_accepts_indicator_strategies_and_reports_parameters(tmp_path, strategy, parameters):
+    c = client(tmp_path)
+    h = authorize(c)
+    body = {'context': 'demo', 'symbol': 'AAPL', 'strategy': strategy, 'parameters': parameters}
+    first = c.post('/api/v1/backtest', json=body, headers=h)
+    assert first.status_code == 200, first.text
+    result = first.json()
+    assert result['strategy'] == strategy and result['validation'] == {'kind': 'single_sample', 'out_of_sample': None}
+    assert set(parameters) <= set(result['parameters'])
+    assert c.post('/api/v1/backtest', json=body, headers=h).json()['metrics'] == result['metrics'], 'reproducible'
+
+
+@pytest.mark.parametrize('body', [{'strategy': 'rsi', 'parameters': {'oversold': 80}}, {'strategy': 'macd', 'parameters': {'fast': 40, 'slow': 20}},
+                                  {'strategy': 'breakout', 'parameters': {'unknown': 1}}, {'strategy': 'martingale'}])
+def test_backtest_rejects_bad_strategy_input(tmp_path, body):
+    c = client(tmp_path)
+    h = authorize(c)
+    assert c.post('/api/v1/backtest', json={'context': 'demo', 'symbol': 'AAPL', **body}, headers=h).status_code == 422

@@ -121,6 +121,8 @@ describe("terminale senza dati inventati", () => {
                   context: "demo",
                   symbol: "AAPL",
                   source: "synthetic-demo",
+                  strategy: "sma",
+                  parameters: { short_window: 10, long_window: 30 },
                   metrics: { total_return: 0.02 },
                   equity: [],
                   trades: [],
@@ -177,6 +179,17 @@ describe("terminale senza dati inventati", () => {
       ),
     );
     expect(await screen.findByText("Risultato del motore")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Strategia"), "rsi");
+    expect(screen.getByText(/risale sopra la soglia di ipervenduto/)).toBeInTheDocument();
+    expect(screen.getByText(/non genera proposte operative/)).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText("Ipervenduto"));
+    await userEvent.type(screen.getByLabelText("Ipervenduto"), "25");
+    await userEvent.click(screen.getByRole("button", { name: "Esegui backtest" }));
+    await waitFor(() =>
+      expect(fetcher).toHaveBeenCalledWith("/api/v1/backtest", expect.objectContaining({
+        body: JSON.stringify({ context: "demo", symbol: "AAPL", strategy: "rsi", parameters: { window: 14, oversold: 25, overbought: 70 } }),
+      })),
+    );
   });
 });
 
@@ -308,6 +321,8 @@ it("mostra direzione e commissione ingresso del motore senza campi inventati", a
                 context: "demo",
                 symbol: "AAPL",
                 source: "synthetic-demo",
+                strategy: "sma",
+                parameters: { short_window: 10, long_window: 30 },
                 metrics: {},
                 equity: [],
                 trades: [
@@ -369,6 +384,8 @@ it("conserva valuta e unità MT5 e mostra i campi terminale disponibili", async 
           context: "mt5",
           symbol: "AAPL",
           source: "Terminal",
+          strategy: "sma",
+          parameters: { short_window: 10, long_window: 30 },
           metrics: {},
           equity: [
             { time: 1700000000, value: 100 },

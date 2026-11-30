@@ -50,8 +50,11 @@ export interface Instrument {
   symbol: string;
   name: string;
 }
+export type BacktestStrategy = "sma" | "rsi" | "macd" | "bollinger" | "breakout";
 export interface Backtest {
   source: string;
+  strategy: string;
+  parameters: Record<string, number>;
   metrics: RecordData;
   trades: RecordData[];
   equity: { time: number; value: number }[];
@@ -275,6 +278,8 @@ export function parseBacktest(value: unknown): Backtest {
   const d = version(value);
   return {
     source: string(d.source),
+    strategy: string(d.strategy),
+    parameters: Object.fromEntries(Object.entries(object(d.parameters)).map(([k, v]) => [k, numeric(v)])),
     metrics: object(d.metrics),
     trades: records(d.trades),
     equity: records(d.equity).map((p) => ({
@@ -508,11 +513,15 @@ export const api = {
     symbol: string,
     short_window: number,
     long_window: number,
+    strategy: BacktestStrategy = "sma",
+    parameters: Record<string, number> = {},
   ) =>
     parseBacktest(
       await request("/backtest", {
         method: "POST",
-        body: JSON.stringify({ context: c, symbol, short_window, long_window }),
+        body: JSON.stringify(strategy === "sma"
+          ? { context: c, symbol, short_window, long_window }
+          : { context: c, symbol, strategy, parameters }),
       }),
     ),
 };

@@ -32,6 +32,7 @@ from src.broker.mt5_readonly import MT5ReadError
 from src.broker.mt5_process import MT5Process
 from src.trading.offline_executor import OfflineExecutor, OfflineExecutionError
 from src.data import indicators
+from src.strategy.indicator_strategies import STRATEGIES
 from src.data.instruments import INSTRUMENTS, MT5_SYMBOLS
 from src.data.market_data import generate_demo_prices
 from src.simulation.ledger import SimulationLedger, IdempotencyConflictError
@@ -78,6 +79,9 @@ class BacktestInput(BaseModel):
     symbol: str
     short_window: Annotated[int, Field(ge=1, le=199, strict=True)] = 10
     long_window: Annotated[int, Field(ge=2, le=199, strict=True)] = 30
+    # 'sma' keeps the historical behaviour; the others are backtest-only indicator strategies.
+    strategy: Literal['sma', 'rsi', 'macd', 'bollinger', 'breakout'] = 'sma'
+    parameters: dict[str, Annotated[float, Field(allow_inf_nan=False)]] = Field(default_factory=dict, max_length=6)
 
 
 SERVICE_VERSION = '0.1.0'
@@ -508,15 +512,22 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
         _symbol(body.symbol)
         if body.short_window >= body.long_window:
             raise HTTPException(422, 'Short window must be smaller than long window.')
+        chosen, parameters = None, {'short_window': body.short_window, 'long_window': body.long_window}
+        if body.strategy != 'sma':
+            try:
+                chosen = STRATEGIES[body.strategy](**body.parameters)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(422, f'Invalid {body.strategy} parameters: {exc}') from None
+            parameters = chosen.parameters
         with context_lock(body.context):
             try:
                 data = frame(body.context, body.symbol, '1Day')
-                result = BacktestEngine(settings).run(data, short_window=body.short_window, long_window=body.long_window, periods_per_year=365 if '/' in body.symbol else 252).to_dict()
+                result = BacktestEngine(settings).run(data, short_window=body.short_window, long_window=body.long_window, periods_per_year=365 if '/' in body.symbol else 252, strategy=chosen).to_dict()
             except Exception:
                 raise HTTPException(409, 'Backtest unavailable for the requested data and parameters.') from None
         trades = result.pop('trade_history')
         curve = result.pop('equity_curve')
-        return {'api_version': '1', 'context': body.context, 'symbol': body.symbol, 'source': data.attrs['source'], 'strategy': 'sma', 'parameters': {'short_window': body.short_window, 'long_window': body.long_window}, 'interval': '1Day', 'sample': {'start': data.iloc[0]['timestamp'].isoformat(), 'end': data.iloc[-1]['timestamp'].isoformat(), 'bars': len(data)}, 'validation': {'kind': 'single_sample', 'out_of_sample': None}, 'metrics': result, 'trades': trades, 'equity': [{'time': int(pd.Timestamp(timestamp).timestamp()), 'value': value} for timestamp, value in zip(data['timestamp'], curve)]}
+        return {'api_version': '1', 'context': body.context, 'symbol': body.symbol, 'source': data.attrs['source'], 'strategy': body.strategy, 'parameters': parameters, 'interval': '1Day', 'sample': {'start': data.iloc[0]['timestamp'].isoformat(), 'end': data.iloc[-1]['timestamp'].isoformat(), 'bars': len(data)}, 'validation': {'kind': 'single_sample', 'out_of_sample': None}, 'metrics': result, 'trades': trades, 'equity': [{'time': int(pd.Timestamp(timestamp).timestamp()), 'value': value} for timestamp, value in zip(data['timestamp'], curve)]}
 
     @app.get('/api/v1/proposal', response_model=ProposalResponse)
     def proposal(context: Context = 'demo', symbol: str = 'AAPL', interval: Interval = '1Day'):

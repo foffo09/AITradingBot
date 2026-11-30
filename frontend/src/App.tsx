@@ -18,6 +18,7 @@ import {
   type Instrument,
   type Backtest,
   type RecordData,
+  type BacktestStrategy,
   type Preferences,
   type WalkForward,
   type SystemStatus,
@@ -268,6 +269,17 @@ function Equity({
     </figure>
   );
 }
+// Backtest-only strategies: defaults and bounds mirror src/strategy/indicator_strategies.py (the backend re-validates).
+const STRATEGY_FORMS: Record<Exclude<BacktestStrategy, "sma">, {label: string; rule: string; fields: [string, string, number, number, number, number][]}> = {
+  rsi: {label: "RSI mean reversion", rule: "Entra quando l'RSI risale sopra la soglia di ipervenduto; esce sopra l'ipercomprato.",
+    fields: [["window", "Periodo RSI", 14, 2, 100, 1], ["oversold", "Ipervenduto", 30, 1, 49, 1], ["overbought", "Ipercomprato", 70, 51, 99, 1]]},
+  macd: {label: "MACD crossover", rule: "Entra quando il MACD incrocia sopra la linea di segnale; esce all'incrocio opposto.",
+    fields: [["fast", "EMA veloce", 12, 2, 100, 1], ["slow", "EMA lenta", 26, 3, 200, 1], ["signal", "Segnale", 9, 2, 100, 1]]},
+  bollinger: {label: "Bollinger mean reversion", rule: "Entra quando la chiusura rientra sopra la banda inferiore; esce alla media.",
+    fields: [["window", "Periodo", 20, 5, 200, 1], ["width", "Deviazioni", 2, 0.5, 4, 0.1]]},
+  breakout: {label: "Breakout supporti/resistenze", rule: "Entra sopra il massimo delle N barre precedenti; esce sotto il minimo delle M barre.",
+    fields: [["window", "Barre resistenza", 20, 5, 200, 1], ["exit_window", "Barre supporto", 10, 2, 200, 1]]},
+};
 function Backtesting({
   context,
   symbol,
@@ -275,6 +287,8 @@ function Backtesting({
   context: Context;
   symbol: string;
 }) {
+  const [strategy, setStrategy] = useState<BacktestStrategy>("sma"),
+    [params, setParams] = useState<Record<string, number>>({});
   const [short, setShort] = useState(10),
     [long, setLong] = useState(30),
     [result, setResult] = useState<Backtest | null>(null),
@@ -285,13 +299,13 @@ function Backtesting({
     e.preventDefault();
     setError("");
     setResult(null);
-    if (short >= long) {
+    if (strategy === "sma" && short >= long) {
       setError("La finestra breve deve essere inferiore alla finestra lunga.");
       return;
     }
     setBusy(true);
     try {
-      setResult(await api.backtest(context, symbol, short, long));
+      setResult(await api.backtest(context, symbol, short, long, strategy, params));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -311,9 +325,32 @@ function Backtesting({
         <p>
           Calcolo nel motore esistente sui dati del contesto selezionato. Costi
           e metriche provengono dal backend; nessun ordine viene inviato.
-          Intervallo del backtest: 1 giorno. SMA su singolo campione storico; OOS non eseguito.
+          Intervallo del backtest: 1 giorno. Singolo campione storico; OOS non eseguito. Solo posizioni long;
+          il segnale si decide sulla chiusura e si esegue all'apertura della barra successiva.
         </p>
+        {strategy !== "sma" && <p className="notice">{STRATEGY_FORMS[strategy].rule} Strategia solo per backtest:
+          non genera proposte operative.</p>}
         <form onSubmit={run} className="inline-form">
+          <label>
+            Strategia
+            <select aria-label="Strategia" value={strategy} onChange={(e) => {
+              const next = e.target.value as BacktestStrategy;
+              setStrategy(next);
+              setResult(null);
+              setParams(next === "sma" ? {} : Object.fromEntries(STRATEGY_FORMS[next].fields.map(([key, , value]) => [key, value])));
+            }}>
+              <option value="sma">SMA crossover</option>
+              {Object.entries(STRATEGY_FORMS).map(([key, form]) => <option key={key} value={key}>{form.label}</option>)}
+            </select>
+          </label>
+          {strategy !== "sma" && STRATEGY_FORMS[strategy].fields.map(([key, label, , min, max, step]) => (
+            <label key={key}>
+              {label}
+              <input type="number" min={min} max={max} step={step} required value={params[key] ?? ""}
+                onChange={(e) => setParams({...params, [key]: Number(e.target.value)})} />
+            </label>
+          ))}
+          {strategy === "sma" && <>
           <label>
             Finestra breve
             <input
@@ -336,6 +373,7 @@ function Backtesting({
               onChange={(e) => setLong(Number(e.target.value))}
             />
           </label>
+          </>}
           <button className="primary" disabled={busy}>
             {busy ? "Calcolo in corso…" : "Esegui backtest"}
           </button>

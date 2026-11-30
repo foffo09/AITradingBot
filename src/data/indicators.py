@@ -32,3 +32,11 @@ def stochastic(high: pd.Series, low: pd.Series, close: pd.Series, window: int = 
     span = highest - lowest
     k = (100 * (close - lowest) / span).where(span > 0)  # flat range: undefined, stays N/D
     return pd.DataFrame({'k': k, 'd': k.rolling(smooth, min_periods=smooth).mean()})
+
+
+def rsi(close: pd.Series, window: int = 14) -> pd.Series:
+    """Wilder RSI, same formula as the chart's RSI14 (src/strategy/trend.py)."""
+    changes = close.diff()
+    gains = changes.clip(lower=0).ewm(alpha=1 / window, adjust=False, min_periods=window).mean()
+    losses = (-changes.clip(upper=0)).ewm(alpha=1 / window, adjust=False, min_periods=window).mean()
+    return (100 - 100 / (1 + gains / losses)).mask((gains == 0) & (losses == 0), 50)
