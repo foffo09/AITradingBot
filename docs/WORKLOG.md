@@ -1,5 +1,13 @@
 # Registro del lavoro
 
+## 30 novembre (notte) — Claude: diagnostica ora server MT5, collaudo Windows unico
+
+`check_mt5_api` stima il fuso del server MT5 dallo scarto misurato sul tick (solo diagnostica, mai applicato).
+Nuovo `WINDOWS_V1_ACCEPTANCE_TEST.md`: un'unica procedura con PASS/FAIL e modulo di ritorno. Checklist V1 con
+stato, evidenza, ambiente e SHA per criterio; tabella dello stato delle strategie. pytest 973/2, Vitest 92.
+Prossimo passo: risultato del collaudo Windows del proprietario.
+
+
 ## 30 novembre (sera) — Claude: strategie di backtest e livelli sul grafico
 
 RSI mean reversion, MACD crossover, Bollinger mean reversion e breakout selezionabili nel Backtesting, con

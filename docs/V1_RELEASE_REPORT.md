@@ -1,4 +1,4 @@
-# AITradingBot v1.0 — report di release (aggiornato al 27 novembre 2026)
+# AITradingBot v1.0 — report di release (aggiornato al 30 novembre 2026)
 
 **Decisione: V1.0 NON APPROVATA per la release pubblica; candidata privata pronta per il collaudo del
 proprietario.** I controlli tecnici eseguibili dagli agenti sono PASS (sotto). Restano aperti:
@@ -46,33 +46,44 @@ Nessun merge su `main`, nessuna release. Trading reale disattivato, MT5 solo let
 | Ledger SQLite senza versione né backup | `PRAGMA user_version = 1`, `quick_check` e backup SQLite prima di migrare; un ledger più recente viene rifiutato senza toccarlo | `tests/test_ledger_schema.py` |
 | MetaTrader5 assente dai NOTICE | nota nel generatore e nel file: licenza dichiarata MIT su PyPI, modulo binario nativo, redistribuzione da confermare | `THIRD_PARTY_NOTICES.md` |
 
-## Stato V1 al 30/11 — **V1 IN ATTESA DI VERIFICA WINDOWS**
+## Checklist V1 (aggiornata al 30/11, candidata `9047744` + documenti) — **V1 IN ATTESA DI VERIFICA WINDOWS**
 
-Criteri del mandato "MASTER PROMPT V1" (15). Conteggio: **8/15 PASS — verificato su Mac**, 0/15 verificati su
-Windows dall'utente. Non è una stima: è il numero di righe PASS sotto.
+Stati: PASS = eseguito e superato nell'ambiente indicato; NOT VERIFIED = non ancora eseguito; BLOCKED = serve
+un intervento del proprietario. Nessuna percentuale: 8 criteri PASS su Mac/CI, 0 verificati dall'utente su
+Windows. Procedura unica di collaudo: [`WINDOWS_V1_ACCEPTANCE_TEST.md`](../WINDOWS_V1_ACCEPTANCE_TEST.md).
 
-| # | Criterio | Stato | Evidenza |
-|---|---|---|---|
-| 1 | Avvio/arresto affidabile | PASS — verificato su Mac; CI Windows (runner, non l'utente) | `test_local_runtime.py`, launcher e desktop nella CI su `06a692f` |
-| 2 | Grafici con dati e provenienza corretti | Demo PASS su Mac; MT5 DA VERIFICARE SU WINDOWS | prova nel browser; `test_synthetic_demo_candles_are_continuous_and_ohlc_consistent` |
-| 3 | Simboli e timeframe | PASS su Mac (M1…MN1, simboli broker); MT5 DA VERIFICARE SU WINDOWS | `test_every_app_interval_maps_to_its_mt5_timeframe` |
-| 4 | Indicatori verificati | PASS — verificato su Mac | `tests/test_indicators.py` (valori calcolati a mano, nessun look-ahead) |
-| 5 | EUR e valuta nativa | PASS su Mac (test); MT5 reale DA VERIFICARE SU WINDOWS | `format.test.ts`, `test_usd_account_gets_eur_rate_only_from_a_fresh_broker_eurusd_tick` |
-| 6 | MT5 si connette su Windows | DA VERIFICARE SU WINDOWS | procedura in `INSTALLATION_WINDOWS.md` |
-| 7 | Saldi e prezzi coerenti con MT5 | DA VERIFICARE SU WINDOWS | idem, passi 5–8 |
-| 8 | Strategie riproducibili e spiegabili | PASS — verificato su Mac: SMA/EMA per le proposte; RSI, MACD, Bollinger, breakout selezionabili nel backtest con parametri validati e motivo di ogni segnale | `tests/test_indicator_strategies.py` (causalità, riproducibilità, costi), `test_backtest_accepts_indicator_strategies…`. Le nuove strategie restano solo backtest: per usarle nelle proposte serve una decisione del proprietario |
-| 9 | Backtest con costi, senza look-ahead | PASS — verificato su Mac | commissioni/spread/slippage in `src/backtesting/engine.py`, walk-forward, `test_backtesting.py` |
-| 10 | Rischio applicato dal backend | PASS — verificato su Mac | `src/risk/`, 16 test in `test_risk_manager.py` |
-| 11 | Demo e Simulazione separati | PASS — verificato su Mac | test parametrizzati sui contesti, `test_demo_virtual_capital_never_appears_in_the_mt5_context` |
-| 12 | Test automatici | PASS su Mac: pytest 972/2 saltati, Vitest 92, tsc, ESLint, build, Ruff, cargo test 4; CI sullo SHA finale nell'issue #9 | |
-| 13 | Test Windows dell'utente | DA VERIFICARE SU WINDOWS | |
-| 14 | Nessun errore bloccante nascosto | APERTO, dichiarato: ora del server MT5 ≠ UTC scarta le candele | serve l'output dello script |
-| 15 | Ordini e automazione disabilitati | PASS — verificato su Mac | nessuna chiamata d'ordine nel codice; `test_connecting_and_reading_mt5_leaves_automation_stopped…` |
+| # | Criterio | Stato | Evidenza / test | Ambiente | SHA | Residuo |
+|---|---|---|---|---|---|---|
+| 1 | Avvio e arresto affidabili | PASS (Mac, CI) · NOT VERIFIED (Windows utente) | `test_local_runtime.py`; launcher e desktop in CI | macOS ARM; runner Windows | `9766d6d` (CI 46411611220) | collaudo §6, §12 |
+| 2 | Grafici con dati e provenienza | PASS Demo (Mac) · NOT VERIFIED MT5 | `test_synthetic_demo_candles…`, prova nel browser, badge fonte/qualità | macOS ARM | `9766d6d` | confronto H1 con MT5 (§9.2) |
+| 3 | Simboli e timeframe | PASS (Mac) · NOT VERIFIED MT5 | M1…MN1 `test_every_app_interval_maps_to_its_mt5_timeframe`; simboli broker `test_stale_live_tick_keeps_verified_bars…` | macOS ARM | `63aef38` | §9.1, §9.6 |
+| 4 | Indicatori verificati | PASS | `tests/test_indicators.py` (valori a mano, nessun look-ahead) | macOS ARM, CI | `63aef38` | VWAP non implementato: tick volume MT5 non è volume reale |
+| 5 | EUR e valuta nativa | PASS (Mac) · NOT VERIFIED MT5 | `format.test.ts`, `test_usd_account_gets_eur_rate_only_from_a_fresh_broker_eurusd_tick` | macOS ARM | `63aef38` | Demo/Simulazione restano ledger virtuali in USD (D-decisione) |
+| 6 | Connessione MT5 reale | BLOCKED (PC Windows) | script 9 passi; causa "worker deadline" corretta (R1) e provata in CI senza terminale | — | — | §5 |
+| 7 | Saldi e prezzi coerenti con MT5 | BLOCKED (PC Windows) | — | — | — | §7, §9 |
+| 8 | Strategie riproducibili e spiegabili | PASS | `tests/test_indicator_strategies.py`, `test_backtest_accepts_indicator_strategies…` | macOS ARM, CI | `ef6d4b1` | vedi tabella strategie |
+| 9 | Backtest con costi, senza look-ahead | PASS | costi in `engine.py`; esecuzione alla barra successiva; walk-forward | macOS ARM, CI | `ef6d4b1` | singolo campione; OOS solo nel walk-forward SMA |
+| 10 | Rischio applicato dal backend | PASS | `src/risk/`, `test_risk_manager.py` (16) | macOS ARM, CI | invariato | — |
+| 11 | Demo e Simulazione separati | PASS | test parametrizzati; `test_demo_virtual_capital_never_appears_in_the_mt5_context` | macOS ARM, CI | `92c5073` | — |
+| 12 | Test automatici | PASS (Mac, CI) | pytest 973/2 saltati, Vitest 92, tsc, ESLint, build, Ruff, cargo test 4 | macOS ARM; CI Windows/macOS | `9766d6d` (CI verde); nuovo SHA nell'issue #9 | §4 su Windows |
+| 13 | Test Windows dell'utente | NOT VERIFIED | — | — | — | intera procedura |
+| 14 | Nessun errore bloccante nascosto | NOT VERIFIED (problema noto e dichiarato) | ora server MT5 ≠ UTC: candele scartate; lo script ora stima il fuso (`server_offset`) senza applicarlo | — | `9047744` | serve §5 passo 8 |
+| 15 | Ordini e automazione disabilitati | PASS | nessuna chiamata d'ordine nel codice; `test_connecting_and_reading_mt5_leaves_automation_stopped…` | macOS ARM, CI | `92c5073` | — |
 
-Aggiunte del 30/11 sera: strategie di backtest RSI/MACD/Bollinger/breakout (`ef6d4b1`); livelli teorici della
-proposta (ingresso, stop, target) tratteggiati sul grafico. Aggiunte del 30/11 (`63aef38`): timeframe M30/H4/MN1; MACD, Bollinger, ATR, Stocastico in pannelli dedicati;
-controvalore EUR per conti non in euro solo dal tick EUR<valuta> del broker (coppia, fonte, ora), altrimenti N/D.
-Notion non connesso; nessun altro agente AI raggiungibile da questa sessione.
+### Stato delle strategie
+| Strategia | Implementata | Nel backtest | Genera proposte | Esecuzione |
+|---|---|---|---|---|
+| SMA crossover | sì | sì (+ walk-forward) | sì (analisi) | no |
+| EMA crossover / trend (EMA9/21/50, RSI14) | sì | no | sì (analisi) | no |
+| RSI mean reversion | sì | sì | no | no |
+| MACD crossover | sì | sì | no | no |
+| Bollinger mean reversion | sì | sì | no | no |
+| Breakout supporti/resistenze | sì | sì | no | no |
+| Momentum, multi-indicatore, VWAP | no | no | no | no |
+
+Stop loss e take profit: livelli teorici della proposta (`src/strategy/levels.py`) e protezione opzionale del
+motore di backtest; le strategie di solo backtest escono con le proprie regole. Abilitarle per le proposte
+richiede una decisione del proprietario (`AGENTS.md`). L'esecuzione resta disabilitata per tutte.
 
 ## Correzioni del 30/11 (prova del proprietario con MT5 Demo)
 | Problema osservato | Causa | Correzione | Test |
