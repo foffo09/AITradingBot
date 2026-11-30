@@ -10,6 +10,17 @@ export function number(value: unknown, unit = ""): string {
     ? scientificNumber : magnitude > 0 && magnitude < 1e-4 ? smallNumber : standardNumber;
   return `${formatter.format(n === 0 ? 0 : n)}${unit ? ` ${unit}` : ""}`;
 }
+/** Account amounts in the account's own ISO currency (EUR → "1.234,56 €"); no conversion. Unknown currency keeps the amount and says so. */
+export function money(value: unknown, currency: unknown): string {
+  const n = finite(value);
+  if (n === null) return "N/D";
+  if (typeof currency === "string" && /^[A-Z]{3}$/.test(currency.trim())) {
+    try {
+      return new Intl.NumberFormat("it-IT", {style: "currency", currency: currency.trim(), useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2}).format(n === 0 ? 0 : n);
+    } catch { /* not an ISO code Intl knows: fall through */ }
+  }
+  return number(n, "(valuta N/D)");
+}
 /** Valid broker/source quote precision (0–10 decimals), otherwise null. */
 export function priceDigits(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10 ? value : null;

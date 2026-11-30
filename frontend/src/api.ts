@@ -401,8 +401,8 @@ export const api = {
       throw new ApiError("Risposta del contesto non coerente.");
     return state;
   },
-  instruments: async (signal?: AbortSignal) =>
-    parseInstruments(await request("/instruments", { signal })),
+  instruments: async (c: Context, signal?: AbortSignal) =>
+    parseInstruments(await request(`/instruments?context=${c}`, { signal })),
   market: async (
     c: Context,
     symbol: string,

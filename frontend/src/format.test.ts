@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {number,instant,price} from "./format";
+import {money,number,instant,price} from "./format";
 
 describe("numeri senza falsi zeri",()=>{
   it.each([[0.00001234,"0,00001234"],[-0.00001234,"-0,00001234"],[1e-10,"1E-10"],[-1e-10,"-1E-10"],[-0,"0"]])("mostra %s come %s",(value,expected)=>{
@@ -36,5 +36,22 @@ describe("prezzi con la precisione dello strumento",()=>{
     for (const d of [-1,11,2.5,"5",true,NaN]) expect(price(1.08345,d)).toBe("1,08345");
     for (const v of [null,undefined,NaN,Infinity,"",true]) expect(price(v,5)).toBe("N/D");
     expect(price(-0,2)).toBe("0,00");
+  });
+});
+
+describe("importi nella valuta del conto",()=>{
+  const plain=(v:string)=>v.replace(/\s/g," ");
+  it("EUR usa il simbolo € e il formato italiano, senza conversioni",()=>{
+    expect(plain(money(1234.56,"EUR"))).toBe("1.234,56 €");
+    expect(plain(money(-50.5,"EUR"))).toBe("-50,50 €");
+    expect(plain(money(10000,"EUR"))).toBe("10.000,00 €");
+  });
+  it("altre valute restano nella loro valuta",()=>{
+    expect(plain(money(10000,"USD"))).toBe("10.000,00 USD");
+    expect(plain(money(2500,"GBP"))).toBe("2.500,00 £");
+  });
+  it("valuta mancante o non valida non viene inventata",()=>{
+    for(const c of [undefined,null,"","valuta N/D","EURO","eur"])expect(money(10,c)).toBe("10 (valuta N/D)");
+    for(const v of [null,undefined,NaN,"",true])expect(money(v,"EUR")).toBe("N/D");
   });
 });

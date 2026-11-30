@@ -11,5 +11,12 @@ INSTRUMENTS = {
     "ETH/USD": {"name": "Ethereum / US Dollar", "description": "Criptovaluta; disponibilità e negoziabilità da verificare.", "kind": "crypto"},
 }
 
+# MT5 suggestions only: the broker decides the real symbol list (suffixes such as "EURUSD.m" are accepted).
+MT5_SYMBOLS = {
+    "EURUSD": "Euro / Dollaro USA", "GBPUSD": "Sterlina / Dollaro USA", "USDJPY": "Dollaro USA / Yen",
+    "USDCHF": "Dollaro USA / Franco svizzero", "AUDUSD": "Dollaro australiano / Dollaro USA",
+    "USDCAD": "Dollaro USA / Dollaro canadese", "XAUUSD": "Oro / Dollaro USA",
+}
+
 EQUITY_SYMBOLS = tuple(symbol for symbol, info in INSTRUMENTS.items() if info["kind"] == "equity")
 CRYPTO_SYMBOLS = tuple(symbol for symbol, info in INSTRUMENTS.items() if info["kind"] == "crypto")

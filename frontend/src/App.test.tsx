@@ -229,12 +229,12 @@ it("invalida equity e proposta dopo un errore di refresh, senza valori precedent
     return new Response(JSON.stringify({ api_version: "1", status: "ready" }));
   });
   render(<App />);
-  expect(await screen.findByText("12.345 USD")).toBeInTheDocument();
+  expect(await screen.findByText(/^12\.345,00\sUSD$/)).toBeInTheDocument();
   expect(screen.getByText("BUY")).toBeInTheDocument();
   failed = true;
   await userEvent.click(screen.getByRole("button", { name: /Aggiorna dati/ }));
   expect(await screen.findByText("Snapshot scaduto")).toBeInTheDocument();
-  expect(screen.queryByText("12.345 USD")).not.toBeInTheDocument();
+  expect(screen.queryByText(/^12\.345,00\sUSD$/)).not.toBeInTheDocument();
   expect(screen.queryByText("BUY")).not.toBeInTheDocument();
 });
 
@@ -284,14 +284,14 @@ it("rimuove snapshot quando il bootstrap di sessione fallisce nel polling", asyn
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   try {
     render(<App />);
-    expect(await screen.findByText("12.345 USD")).toBeInTheDocument();
+    expect(await screen.findByText(/^12\.345,00\sUSD$/)).toBeInTheDocument();
     failed = true;
     const { act } = await import("@testing-library/react");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15000);
     });
     expect(await screen.findByText("Sessione scaduta")).toBeInTheDocument();
-    expect(screen.queryByText("12.345 USD")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^12\.345,00\sUSD$/)).not.toBeInTheDocument();
   } finally {
     vi.useRealTimers();
   }
@@ -422,8 +422,8 @@ it("conserva valuta e unità MT5 e mostra i campi terminale disponibili", async 
   render(<App />);
   await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
   await userEvent.click(screen.getByRole("button", { name: "Portafoglio" }));
-  expect(await screen.findByText("101 EUR")).toBeInTheDocument();
-  expect(screen.getByText("100 EUR")).toBeInTheDocument();
+  expect(await screen.findByText(/^101,00\s€$/)).toBeInTheDocument();
+  expect(screen.getByText(/^100,00\s€$/)).toBeInTheDocument();
   expect(screen.getByText("Volume · lotti")).toBeInTheDocument();
   expect(screen.getByText("2")).toBeInTheDocument();
   expect(screen.getByText("90")).toBeInTheDocument();
@@ -473,10 +473,10 @@ it('mostra metriche contabili già disponibili e dichiara il backtest senza OOS'
     ? new Response(JSON.stringify({ ...state, context: 'demo', account: {currency:'USD', total_pnl: 321, market_value: 456, fees: 1.2, slippage: 2.3, spread: 3.4, daily_realized_pnl: 12, pnl_day:'2026-11-16', pnl_timezone:'UTC'} }))
     : original(url, init));
   render(<App />);
-  expect(await screen.findByText('321 USD')).toBeInTheDocument();
-  expect(screen.getByText('456 USD')).toBeInTheDocument();
-  expect(screen.getByText('12 USD')).toBeInTheDocument();
-  expect(screen.getByText('1,2 USD')).toBeInTheDocument();
+  expect(await screen.findByText(/^321,00\sUSD$/)).toBeInTheDocument();
+  expect(screen.getByText(/^456,00\sUSD$/)).toBeInTheDocument();
+  expect(screen.getByText(/^12,00\sUSD$/)).toBeInTheDocument();
+  expect(screen.getByText(/^1,20\sUSD$/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', {name:'Backtesting'}));
   expect(screen.getByText(/OOS non eseguito/)).toBeInTheDocument();
 });
@@ -735,6 +735,62 @@ describe("MetaTrader 5 in sola lettura", () => {
     expect(screen.getByText("-10005 · IPC timeout")).toBeInTheDocument();
     expect(screen.getByText("7300 ms")).toBeInTheDocument();
     expect(screen.getByText("initialize")).toBeInTheDocument();
+  });
+  const mt5State = (balance: number, currency: string | null = "EUR") => ({api_version: "1", context: "mt5", positions: [], orders: [], trades: [],
+    automation: {state: "STOPPED", context: "mt5", execution_enabled: false},
+    connection: {status: "connected", reason: "Windows terminal read-only"},
+    account: currency === null ? null : {cash: balance, balance, equity: balance + 1.5, profit: 1.5, margin: 0, margin_free: balance + 1.5,
+      margin_level: null, currency, server: "Broker-Demo", company: "Broker Ltd", trade_mode: "demo",
+      source: "MetaTrader 5 terminal", updated_at: "2026-11-30T09:00:00+00:00"}});
+  const demoState = {api_version: "1", context: "demo", positions: [], orders: [], trades: [],
+    automation: {state: "STOPPED", context: "demo"}, connection: {status: "local", reason: "Local ledger"},
+    account: {cash: 10000, equity: 10000, initial_cash: 10000, currency: "USD", source: "local-simulation"}};
+  it("dopo la verifica MT5 riuscita passa al conto MT5 in euro, non al conto virtuale Demo", async () => {
+    withRoutes({"/state?context=demo": demoState, "/state?context=mt5": mt5State(2534.18), "/connections/mt5": mt5State(2534.18)});
+    render(<App />);
+    expect(await screen.findAllByText(/^10\.000,00\sUSD$/)).not.toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Connessioni" }));
+    await userEvent.click(screen.getByRole("button", { name: "Verifica MetaTrader 5" }));
+    await waitFor(() => expect((screen.getByLabelText("Contesto") as HTMLSelectElement).value).toBe("mt5"));
+    await userEvent.click(screen.getByRole("button", { name: "Panoramica" }));
+    const balance = (await screen.findByText("Balance")).closest("article")!;
+    await waitFor(() => expect(balance.textContent?.replace(/\s/g, " ")).toContain("2.534,18 €"));
+    expect(screen.getByText("Equity").closest("article")!.textContent?.replace(/\s/g, " ")).toContain("2.535,68 €");
+    expect(screen.getByText("Broker Ltd")).toBeInTheDocument();
+    expect(screen.getByText("Demo (verificato dal terminale)")).toBeInTheDocument();
+    expect(screen.queryByText(/10\.000,00/)).not.toBeInTheDocument();
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes("/market?context=mt5") && String(url).includes("symbol=EURUSD"))).toBe(true);
+  });
+  it("aggiorna il saldo MT5 a ogni nuova snapshot", async () => {
+    withRoutes({"/state": mt5State(1000)});
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    const balance = () => screen.getByText("Balance").closest("article")!.textContent?.replace(/\s/g, " ");
+    await waitFor(() => expect(balance()).toContain("1.000,00 €"));
+    withRoutes({"/state": mt5State(987.65)});
+    await userEvent.click(screen.getByRole("button", { name: /Aggiorna dati/ }));
+    await waitFor(() => expect(balance()).toContain("987,65 €"));
+  });
+  it("conto MT5 non leggibile: N/D, mai il capitale virtuale", async () => {
+    withRoutes({"/state?context=demo": demoState, "/state?context=mt5": {...mt5State(0, null), connection: {status: "unavailable", reason: "Worker timed out."}}});
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    await waitFor(() => expect(screen.getAllByText(/Worker timed out/).length).toBeGreaterThan(0));
+    expect(screen.getByText("Balance").closest("article")!.textContent).toContain("N/D");
+    expect(screen.queryByText(/10\.000/)).not.toBeInTheDocument();
+  });
+  it("tick live assente: le candele restano e il motivo è visibile", async () => {
+    withRoutes({"/market?context=mt5": {api_version: "1", context: "mt5", symbol: "EURUSD", interval: "1Day", status: "ready",
+      reason: "Historical bars available; live quote unavailable: Terminal quote is stale (+7200 s vs UTC).",
+      source: "MetaTrader 5 terminal", as_of: "2026-11-30T09:00:00+00:00", quote: null, metadata: {price_digits: 5}, indicators: [],
+      bars: [{time: 1764460800, open: 1.08341, high: 1.0836, low: 1.0833, close: 1.08345, volume: 10},
+        {time: 1764547200, open: 1.08345, high: 1.08361, low: 1.0834, close: 1.08347, volume: 12}]}});
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    await userEvent.click(screen.getByRole("button", { name: "Mercati" }));
+    await waitFor(() => expect(screen.getByText(/live quote unavailable/)).toBeInTheDocument());
+    expect(screen.getAllByText(/1,08347/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/^Bid N\/D/)).toBeInTheDocument();
   });
 });
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 import json
 import tempfile
 import os
@@ -30,7 +31,7 @@ from src.broker.alpaca_client import AlpacaClient
 from src.broker.mt5_readonly import MT5ReadError
 from src.broker.mt5_process import MT5Process
 from src.trading.offline_executor import OfflineExecutor, OfflineExecutionError
-from src.data.instruments import INSTRUMENTS
+from src.data.instruments import INSTRUMENTS, MT5_SYMBOLS
 from src.data.market_data import generate_demo_prices
 from src.simulation.ledger import SimulationLedger, IdempotencyConflictError
 from src.strategy.moving_average import MovingAverageStrategy
@@ -96,7 +97,13 @@ class WalkForwardInput(BaseModel):
     test_bars: Annotated[int, Field(ge=WALK_FORWARD_MIN_BARS, le=5000, strict=True)] | None = None
 
 
-def _symbol(symbol: str) -> str:
+_MT5_SYMBOL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._#+-]{0,31}')
+
+
+def _symbol(symbol: str, context: str = 'demo') -> str:
+    # MT5 reads the broker's own symbol list (EURUSD, EURUSD.m, ...); other contexts keep the fixed catalogue.
+    if context == 'mt5' and _MT5_SYMBOL.fullmatch(symbol):
+        return symbol
     if symbol not in INSTRUMENTS:
         raise HTTPException(422, 'Unknown instrument.')
     return symbol
@@ -349,7 +356,9 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
             return state(context)
 
     @app.get('/api/v1/instruments', response_model=InstrumentsResponse)
-    def instruments():
+    def instruments(context: Context = 'demo'):
+        if context == 'mt5':
+            return {'api_version': '1', 'instruments': [{'symbol': symbol, 'name': name} for symbol, name in MT5_SYMBOLS.items()]}
         return {'api_version': '1', 'instruments': [{'symbol': symbol, 'name': info['name']} for symbol, info in INSTRUMENTS.items()]}
 
     def frame(context, symbol, interval):
@@ -368,14 +377,19 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
 
     @app.get('/api/v1/market', response_model=MarketResponse)
     def market(context: Context = 'demo', symbol: str = 'AAPL', interval: Interval = '1Day'):
-        _symbol(symbol)
+        _symbol(symbol, context)
         result = {'api_version': '1', 'context': context, 'symbol': symbol, 'interval': interval, 'status': 'unavailable', 'reason': 'Market data unavailable; no fallback.', 'source': None, 'as_of': None, 'bars': [], 'quote': None, 'metadata': {}, 'indicators': []}
         with context_lock(context):
             try:
                 data = frame(context, symbol, interval)
+                quote_error = None
                 if context == 'mt5':
-                    result['quote'] = mt5.latest_quote(symbol)
-                result.update(status='ready', reason='Synthetic data, not a broker price.' if context in paths else 'Historical bars; feed coverage and freshness require verification.', metadata=dict(data.attrs), source=data.attrs['source'], as_of=data.attrs.get('fetched_at', pd.Timestamp.now(tz='UTC').isoformat()), bars=[{'time': int(pd.Timestamp(row.timestamp).timestamp()), **{key: float(getattr(row, key)) for key in ('open', 'high', 'low', 'close', 'volume')}} for row in data.itertuples()])
+                    # A stale/invalid live tick must not discard verified historical bars.
+                    try:
+                        result['quote'] = mt5.latest_quote(symbol)
+                    except MT5ReadError as exc:
+                        quote_error = f'Historical bars available; live quote unavailable: {exc}'
+                result.update(status='ready', reason=quote_error or ('Synthetic data, not a broker price.' if context in paths else 'Historical bars; feed coverage and freshness require verification.'), metadata=dict(data.attrs), source=data.attrs['source'], as_of=data.attrs.get('fetched_at', pd.Timestamp.now(tz='UTC').isoformat()), bars=[{'time': int(pd.Timestamp(row.timestamp).timestamp()), **{key: float(getattr(row, key)) for key in ('open', 'high', 'low', 'close', 'volume')}} for row in data.itertuples()])
                 result['indicators'] = _indicators(data, 'N/D' if context == 'mt5' else 'USD')
                 if context == 'paper':
                     try:
@@ -493,7 +507,7 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
 
     @app.get('/api/v1/proposal', response_model=ProposalResponse)
     def proposal(context: Context = 'demo', symbol: str = 'AAPL', interval: Interval = '1Day'):
-        _symbol(symbol)
+        _symbol(symbol, context)
         fallback = {**SignalProposal(symbol=symbol, reason='Risk snapshot and current market data are not verified for execution.').to_dict(), 'api_version': '1', 'contract_version': '1', 'context': context, 'interval': interval}
         with context_lock(context):
             try:

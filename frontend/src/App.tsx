@@ -23,7 +23,7 @@ import {
   type SystemStatus,
   type Mt5Diagnostics,
 } from "./api";
-import { instant, number, text, price } from "./format";
+import { instant, money, number, text, price } from "./format";
 import MarketChart from "./MarketChart";
 const contexts: Record<Context, string> = {
   demo: "Demo",
@@ -71,17 +71,20 @@ function Metric({
   label,
   value,
   unit,
+  currency,
   caption,
 }: {
   label: string;
   value: unknown;
   unit?: string;
+  /** Account currency (ISO code): amounts are formatted as money, never converted. */
+  currency?: string;
   caption?: string;
 }) {
   return (
     <article className="metric">
       <span className="eyebrow">{label}</span>
-      <strong>{number(value, unit)}</strong>
+      <strong>{currency === undefined ? number(value, unit) : money(value, currency)}</strong>
       <small>{caption ?? "Fonte: snapshot del contesto"}</small>
     </article>
   );
@@ -552,7 +555,7 @@ function Mt5DiagnosticsPanel({ diagnostics }: { diagnostics: Mt5Diagnostics }) {
     </section>
   );
 }
-function Connections({ onChanged }: { onChanged: () => void }) {
+function Connections({ onChanged, onConnected }: { onChanged: () => void; onConnected: (c: "paper" | "mt5") => void }) {
   const [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
     [state, setState] = useState<State | null>(null),
@@ -563,8 +566,11 @@ function Connections({ onChanged }: { onChanged: () => void }) {
     setState(null);
     setDiagnostics(null);
     try {
-      setState(await api.connect(c));
+      const result = await api.connect(c);
+      setState(result);
       onChanged();
+      // Show the verified broker account, not the Demo ledger that was selected before.
+      if (result.connection.status === "connected") onConnected(c);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -612,7 +618,7 @@ function Connections({ onChanged }: { onChanged: () => void }) {
 function Mt5Account({ state }: { state: State | null }) {
   const account = state?.account;
   const connected = state?.connection.status === "connected";
-  const currency = typeof account?.currency === "string" ? account.currency : "valuta N/D";
+  const currency = typeof account?.currency === "string" ? account.currency : undefined;
   return (
     <section className="panel">
       <div className="panel-heading">
@@ -632,16 +638,16 @@ function Mt5Account({ state }: { state: State | null }) {
         <Metric label="Server" value={null} caption={typeof account?.server === "string" ? account.server : "N/D"} />
         <Metric label="Broker" value={null} caption={typeof account?.company === "string" ? account.company : "N/D"} />
         <Metric label="Tipo conto" value={null} caption={account?.trade_mode === "demo" ? "Demo (verificato dal terminale)" : "N/D"} />
-        <Metric label="Balance" value={account?.balance ?? account?.cash} unit={currency} caption="Terminale MT5" />
-        <Metric label="Equity" value={account?.equity} unit={currency} caption="Terminale MT5" />
-        <Metric label="Profitto" value={account?.profit} unit={currency} caption="Posizioni aperte" />
-        <Metric label="Margine" value={account?.margin} unit={currency} caption="Terminale MT5" />
-        <Metric label="Margine libero" value={account?.margin_free} unit={currency} caption="Terminale MT5" />
+        <Metric label="Balance" value={account?.balance ?? account?.cash} currency={currency ?? ""} caption="Terminale MT5" />
+        <Metric label="Equity" value={account?.equity} currency={currency ?? ""} caption="Terminale MT5" />
+        <Metric label="Profitto" value={account?.profit} currency={currency ?? ""} caption="Posizioni aperte" />
+        <Metric label="Margine" value={account?.margin} currency={currency ?? ""} caption="Terminale MT5" />
+        <Metric label="Margine libero" value={account?.margin_free} currency={currency ?? ""} caption="Terminale MT5" />
         <Metric label="Livello margine" value={account?.margin_level} unit="%" caption="Terminale MT5" />
         <Metric label="Posizioni / ordini pendenti" value={connected ? (state?.positions.length ?? null) : null}
           caption={connected ? `${state?.orders.length ?? 0} ordini pendenti` : "N/D: lettura non riuscita"} />
       </div>
-      <p className="notice">Valuta del conto: {currency} · aggiornato {instant(account?.updated_at)} · nessun ordine può essere inviato.</p>
+      <p className="notice">Valuta del conto: {currency ?? "N/D"} · aggiornato {instant(account?.updated_at)} · nessun ordine può essere inviato.</p>
     </section>
   );
 }
@@ -1052,6 +1058,12 @@ export default function App() {
     setLoading(true);
     setLastRefresh(null);
   }, []);
+  // MT5 reads the broker's symbols (forex); the other contexts use the fixed catalogue.
+  const switchContext = (next: Context) => {
+    clear();
+    if ((next === "mt5") !== (context === "mt5")) setSymbol(next === "mt5" ? "EURUSD" : "AAPL");
+    setContext(next);
+  };
   const refresh = useCallback(() => {
     clear();
     setRevision((v) => v + 1);
@@ -1106,7 +1118,7 @@ export default function App() {
         api.state(context, controller.signal),
         api.market(context, symbol, interval, controller.signal),
         api.proposal(context, symbol, interval, controller.signal),
-        api.instruments(controller.signal),
+        api.instruments(context, controller.signal),
       ]);
       inFlight = false;
       if (!active) return;
@@ -1176,6 +1188,23 @@ export default function App() {
           ))}
         </select>
       </label>
+      {context === "mt5" && (
+        <label>
+          Simbolo broker
+          <input
+            aria-label="Simbolo broker"
+            placeholder="es. EURUSD.m"
+            maxLength={32}
+            onKeyDown={(e) => {
+              const next = e.currentTarget.value.trim();
+              if (e.key === "Enter" && /^[A-Za-z0-9][A-Za-z0-9._#+-]{0,31}$/.test(next)) {
+                clear();
+                setSymbol(next);
+              }
+            }}
+          />
+        </label>
+      )}
       {page !== "Backtesting" && (
         <label>
           Intervallo
@@ -1295,10 +1324,7 @@ export default function App() {
               <select
                 aria-label="Contesto"
                 value={context}
-                onChange={(e) => {
-                  clear();
-                  setContext(e.target.value as Context);
-                }}
+                onChange={(e) => switchContext(e.target.value as Context)}
               >
                 {Object.entries(contexts).map(([value, label]) => (
                   <option key={value} value={value}>
@@ -1364,17 +1390,19 @@ export default function App() {
                 <Metric
                   label="Equity"
                   value={account?.equity}
-                  unit={accountCurrency}
+                  currency={accountCurrency}
+                  caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
                 />
                 <Metric
                   label="Liquidità"
                   value={account?.cash}
-                  unit={accountCurrency}
+                  currency={accountCurrency}
+                  caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
                 />
                 <Metric
                   label="Capitale iniziale"
                   value={account?.initial_cash}
-                  unit={accountCurrency}
+                  currency={accountCurrency}
                   caption={
                     offline
                       ? "Fonte: ledger virtuale del contesto"
@@ -1384,16 +1412,16 @@ export default function App() {
                 <Metric
                   label="P/L realizzato"
                   value={account?.realized_pnl}
-                  unit={accountCurrency}
+                  currency={accountCurrency}
                 />
               </div>
               <div className="metrics">
-                <Metric label="P/L cumulativo netto stimato" value={account?.total_pnl} unit={accountCurrency} />
-                <Metric label="P/L realizzato giornaliero" value={account?.daily_realized_pnl} unit={accountCurrency} caption={`Giorno ${text(account?.pnl_day)} · ${text(account?.pnl_timezone)} · ledger`} />
-                <Metric label="Esposizione long" value={account?.market_value} unit={accountCurrency} caption="Valorizzazione mark del ledger; disponibile solo se fornita" />
-                <Metric label="Commissioni sostenute" value={account?.fees} unit={accountCurrency} />
-                <Metric label="Slippage sostenuto" value={account?.slippage} unit={accountCurrency} />
-                <Metric label="Spread sostenuto" value={account?.spread} unit={accountCurrency} />
+                <Metric label="P/L cumulativo netto stimato" value={account?.total_pnl} currency={accountCurrency} />
+                <Metric label="P/L realizzato giornaliero" value={account?.daily_realized_pnl} currency={accountCurrency} caption={`Giorno ${text(account?.pnl_day)} · ${text(account?.pnl_timezone)} · ledger`} />
+                <Metric label="Esposizione long" value={account?.market_value} currency={accountCurrency} caption="Valorizzazione mark del ledger; disponibile solo se fornita" />
+                <Metric label="Commissioni sostenute" value={account?.fees} currency={accountCurrency} />
+                <Metric label="Slippage sostenuto" value={account?.slippage} currency={accountCurrency} />
+                <Metric label="Spread sostenuto" value={account?.spread} currency={accountCurrency} />
               </div>
               </>)}
               <div className="analysis-layout">
@@ -1448,22 +1476,24 @@ export default function App() {
                 <Metric
                   label="Equity"
                   value={account?.equity}
-                  unit={accountCurrency}
+                  currency={accountCurrency}
+                  caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
                 />
                 <Metric
                   label="Liquidità"
                   value={account?.cash}
-                  unit={accountCurrency}
+                  currency={accountCurrency}
+                  caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
                 />
                 <Metric
                   label="Buying power"
                   value={account?.buying_power}
-                  unit={accountCurrency}
+                  currency={accountCurrency}
                 />
                 <Metric
                   label="P/L non realizzato"
                   value={account?.unrealized_pnl}
-                  unit={accountCurrency}
+                  currency={accountCurrency}
                 />
               </div>
               )}
@@ -1526,7 +1556,7 @@ export default function App() {
             </>
           )}
           {page === "Automazione" && <Automation key={context} context={context} state={state} onChanged={refresh} />}
-          {page === "Connessioni" && <Connections onChanged={refresh} />}
+          {page === "Connessioni" && <Connections onChanged={refresh} onConnected={switchContext} />}
           {page === "Watchlist" && (
             <Watchlist
               context={context}

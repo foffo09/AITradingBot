@@ -381,3 +381,16 @@ def test_mt5_paper_demo_and_simulation_never_share_capital_or_records(tmp_path, 
     assert paper['account'] is None and paper['positions'] == []
     assert sorted(p.name for p in tmp_path.glob('local-v1-*.sqlite3') if 'control' not in p.name) == ['local-v1-demo.sqlite3', 'local-v1-simulation.sqlite3'], 'no MT5 ledger'
     assert c.get('/api/v1/state?context=mt5').json()['account']['currency'] == 'EUR'
+
+
+def test_synthetic_demo_candles_are_continuous_and_ohlc_consistent():
+    """Demo chart: each candle opens at the previous close, wicks contain the body, volume is not a ramp."""
+    from src.data.market_data import generate_demo_prices
+    data = generate_demo_prices('EURUSD', periods=200)
+    assert (data['open'].iloc[1:].to_numpy() == data['close'].iloc[:-1].to_numpy()).all()
+    assert (data['high'] >= data[['open', 'close']].max(axis=1)).all()
+    assert (data['low'] <= data[['open', 'close']].min(axis=1)).all() and (data['low'] > 0).all()
+    assert (data['close'] > data['open']).any() and (data['close'] < data['open']).any(), 'not all candles green'
+    assert not data['volume'].is_monotonic_increasing
+    assert data['timestamp'].is_monotonic_increasing and not data['timestamp'].duplicated().any()
+    assert data['is_synthetic'].all()

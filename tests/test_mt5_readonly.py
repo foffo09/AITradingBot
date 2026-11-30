@@ -142,7 +142,8 @@ def test_invalid_bar_never_reaches_chart_or_strategy(terminal, field, value):
         reader.market_data('AAPL', '1Day')
 
 
-def test_api_stale_tick_clears_values_and_does_not_reuse_earlier_quote(terminal, tmp_path, monkeypatch):
+def test_api_stale_tick_clears_the_quote_but_keeps_verified_bars(terminal, tmp_path, monkeypatch):
+    """Owner decision 30/11: a stale live tick must not erase valid history; the earlier quote is never reused."""
     from src.api.local_app import create_local_app
     from fastapi.testclient import TestClient
     reader, state = terminal
@@ -157,8 +158,9 @@ def test_api_stale_tick_clears_values_and_does_not_reuse_earlier_quote(terminal,
     assert first['quote']['bid'] == 100
     state.tick.time_msc = int((pd.Timestamp.now(tz='UTC') - pd.Timedelta(minutes=5)).timestamp() * 1000)
     stale = client.get('/api/v1/market?context=mt5&symbol=AAPL').json()
-    assert stale['status'] == 'stale'
-    assert stale['quote'] is None and stale['bars'] == []
+    assert stale['quote'] is None, 'earlier quote must not be reused'
+    assert stale['status'] == 'ready' and stale['bars'] == first['bars']
+    assert stale['reason'].startswith('Historical bars available; live quote unavailable: Terminal quote is stale')
 
 
 def test_nonfinite_native_position_clears_entire_snapshot(terminal):
