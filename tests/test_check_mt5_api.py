@@ -1,4 +1,4 @@
-from scripts.check_mt5_api import steps
+from scripts.check_mt5_api import server_offset, steps
 
 
 def connected_report(**market):
@@ -25,3 +25,13 @@ def test_no_terminal_reports_phase_and_skips_market_steps():
     result = {name: (ok, detail) for name, ok, detail in steps(report)}
     assert [name for name, (ok, _) in result.items() if ok] == ['9 shutdown']
     assert result['7 bars'][1] == 'not read: no verified connection'
+
+
+def test_server_offset_is_a_diagnostic_estimate_from_the_measured_tick_gap():
+    reason = 'Historical bars available; live quote unavailable: Terminal quote is stale or in the future (+7193 s vs UTC; MT5 server time may not be UTC).'
+    assert server_offset(reason) == {'measured_gap_s': 7193, 'nearest_utc_offset': 'UTC+02:00', 'residual_s': -7, 'consistent': True}
+    assert server_offset('... (-300 s vs UTC; ...)')['consistent'] is False, 'a plainly stale tick is not a zone'
+    assert server_offset('... (+5000 s vs UTC; ...)')['consistent'] is False, 'far from a quarter hour'
+    assert server_offset('Terminal bars unavailable.') is None
+    result = {name: detail for name, _, detail in steps(connected_report(quote_timestamp=None, quote_age_s=None, reason=reason))}
+    assert 'UTC+02:00' in result['8 timestamps'] and 'diagnostic only' in result['8 timestamps']

@@ -34,6 +34,25 @@ SAFE_ACCOUNT_FIELDS = ('currency', 'server', 'source', 'updated_at')
 _PHASES = ('platform', 'import', 'terminal_not_running', 'initialize', 'terminal_info', 'account', 'connected')
 
 
+def server_offset(reason):
+    """Diagnostic only: the tick gap the service measured, and the nearest quarter-hour UTC offset it suggests.
+
+    Never applied to data. A fresh tick is near real time, so a gap close to a whole quarter hour points at the
+    broker's server zone (e.g. +7200 s -> UTC+02:00); the owner's report decides whether to correct for it.
+    """
+    import re
+    match = re.search(r'\(([+-]\d+) s vs UTC', reason or '')
+    if not match:
+        return None
+    gap = int(match.group(1))
+    quarters = round(gap / 900)
+    residual = gap - quarters * 900
+    sign = '+' if quarters >= 0 else '-'
+    hours, minutes = divmod(abs(quarters) * 15, 60)
+    return {'measured_gap_s': gap, 'nearest_utc_offset': f'UTC{sign}{hours:02d}:{minutes:02d}', 'residual_s': residual,
+            'consistent': quarters != 0 and abs(residual) <= 120}
+
+
 def steps(report):
     """(step, ok, detail) for each read-only check, derived only from the service's own answers."""
     diagnostics = report.get('diagnostics') or {}
@@ -53,7 +72,9 @@ def steps(report):
         ('6 quote', market.get('quote_timestamp') is not None, skipped or (market.get('reason') if market.get('quote_timestamp') is None else f"digits {market.get('price_digits')}")),
         ('7 bars', bool(market.get('bars')), skipped or f"{market.get('bars', 0)} bars"),
         ('8 timestamps', age is not None and 0 <= age <= 120 and bar_age is not None and bar_age >= 0,
-         skipped or f"quote age {age} s, last bar age {bar_age} s vs UTC (no offset applied); {market.get('reason') or ''}".strip('; ')),
+         skipped or (f"quote age {age} s, last bar age {bar_age} s vs UTC (no offset applied); {market.get('reason') or ''}".strip('; ')
+                     + (f" -> server clock looks like {offset['nearest_utc_offset']} (residual {offset['residual_s']} s; diagnostic only)"
+                        if (offset := server_offset(market.get('reason'))) and offset['consistent'] else ''))),
         ('9 shutdown', report.get('service_exit_code') == 0, f"service exit {report.get('service_exit_code')}"),
     ]
 
@@ -113,6 +134,7 @@ def main(argv=None):
                                 'quote_age_s': round(time.time() - datetime.fromisoformat(quote_time).timestamp(), 1) if quote_time else None,
                                 'bars': len(bars),
                                 'last_bar_age_s': round(time.time() - bars[-1]['time']) if bars else None}
+            report['server_time'] = server_offset(market.get('reason'))
     finally:
         try:
             service.stdin.write('shutdown\n')
