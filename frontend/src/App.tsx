@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -1212,6 +1213,14 @@ export default function App() {
         : "valuta N/D";
   const priceCurrency = context === "mt5" ? "valuta strumento N/D" : "USD";
   const volumeUnit = context === "mt5" ? "tick" : "unità";
+  const proposalExpiry = typeof proposal?.expires_at === "string" ? Date.parse(proposal.expires_at) : NaN;
+  // Same gate as the signal panel: only a live, validated BUY/SELL proposal is drawn, as dashed theoretical lines.
+  const chartLevels = useMemo(() =>
+    (proposal?.direction === "BUY" || proposal?.direction === "SELL") && proposal.validation_state !== "NO_TRADE"
+      // shortcut: expiry checked at the last refresh (≤15 s granularity); the signal panel ticks every second.
+      && Number.isFinite(proposalExpiry) && lastRefresh !== null && proposalExpiry > Date.parse(lastRefresh)
+      ? { side: proposal.direction, entry: proposal.entry, stop_loss: proposal.stop_loss, take_profit: proposal.take_profit } : null,
+  [proposal, proposalExpiry, lastRefresh]);
   const selectMarket = (
     <div className="market-selectors">
       <label>
@@ -1312,6 +1321,7 @@ export default function App() {
         priceUnit={priceCurrency}
         priceDigits={market?.metadata?.price_digits}
         volumeUnit={volumeUnit}
+        levels={chartLevels}
       />
       <p className="metadata">
         Acquisizione storico: {instant(market?.as_of)} · Qualità: {text(market?.metadata?.quality)}

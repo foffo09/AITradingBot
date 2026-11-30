@@ -25,7 +25,10 @@ export default function MarketChart({
   priceDigits: declaredDigits = null,
   volumeUnit = "unità",
   indicators = EMPTY_INDICATORS,
+  levels = null,
 }: {
+  /** Theoretical proposal levels (never an order); omitted when the proposal is not actionable. */
+  levels?: { side: string; entry: unknown; stop_loss: unknown; take_profit: unknown } | null;
   bars: Bar[];
   indicators?: Indicator[];
   identity: string;
@@ -75,6 +78,13 @@ export default function MarketChart({
       borderVisible: false,
     });
     candle.setData(bars.map((b) => ({ ...b, time: b.time as UTCTimestamp })));
+    if (levels) {
+      for (const [key, title, color] of [["entry", `Proposta ${levels.side} · ingresso`, "#60a5fa"], ["stop_loss", "Stop loss teorico", "#f3778d"], ["take_profit", "Take profit teorico", "#35c6a4"]] as const) {
+        const value = levels[key];
+        if (typeof value === "number" && Number.isFinite(value) && value > 0)
+          candle.createPriceLine({ price: value, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
+      }
+    }
     const volume = c.addSeries(
       HistogramSeries,
       { priceFormat: { type: "volume" } },
@@ -116,7 +126,7 @@ export default function MarketChart({
       c.remove();
       chart.current = null;
     };
-  }, [bars, identity, theme, indicators, enabled, digits]);
+  }, [bars, identity, theme, indicators, enabled, digits, levels]);
   const current =
     (hover?.identity === identity
       ? bars.find((bar) => bar.time === hover.time)

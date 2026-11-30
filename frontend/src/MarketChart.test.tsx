@@ -7,7 +7,7 @@ const stub = vi.hoisted(() => ({
         seriesData: Map<unknown, { time: number; close: number }>;
       }) => void)
     | undefined,
-  candle: { setData: vi.fn() },
+  candle: { setData: vi.fn(), createPriceLine: vi.fn() },
 }));
 vi.mock("lightweight-charts", () => ({
   ColorType: { Solid: "solid" },
@@ -93,4 +93,14 @@ it('mostra e disattiva le serie ricevute dal backend senza ricalcolarle', async 
   expect(toggle).toBeChecked();
   await userEvent.click(toggle);
   expect(toggle).not.toBeChecked();
+});
+
+it("disegna ingresso, stop e target teorici solo se la proposta è passata", () => {
+  stub.candle.createPriceLine.mockClear();
+  const { rerender } = render(<MarketChart bars={[bar]} identity="demo/AAPL/1Day" theme="dark" />);
+  expect(stub.candle.createPriceLine).not.toHaveBeenCalled();
+  rerender(<MarketChart bars={[bar]} identity="demo/AAPL/1Day" theme="dark"
+    levels={{ side: "BUY", entry: 102, stop_loss: 99.5, take_profit: Number.NaN }} />);
+  const titles = stub.candle.createPriceLine.mock.calls.map(([line]) => line.title);
+  expect(titles).toEqual(["Proposta BUY · ingresso", "Stop loss teorico"]);
 });
