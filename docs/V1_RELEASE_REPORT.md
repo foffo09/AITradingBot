@@ -46,6 +46,18 @@ Nessun merge su `main`, nessuna release. Trading reale disattivato, MT5 solo let
 | Ledger SQLite senza versione né backup | `PRAGMA user_version = 1`, `quick_check` e backup SQLite prima di migrare; un ledger più recente viene rifiutato senza toccarlo | `tests/test_ledger_schema.py` |
 | MetaTrader5 assente dai NOTICE | nota nel generatore e nel file: licenza dichiarata MIT su PyPI, modulo binario nativo, redistribuzione da confermare | `THIRD_PARTY_NOTICES.md` |
 
+## Correzioni del 30/11 (prova del proprietario con MT5 Demo)
+| Problema osservato | Causa | Correzione | Test |
+|---|---|---|---|
+| Dashboard con 10.000 USD invece del conto MT5 | dopo la verifica MT5 l'app restava nel contesto Demo (conto virtuale, capitale predefinito 10.000) | passaggio al contesto verificato; saldi Demo etichettati "non è un saldo broker" | `dopo la verifica MT5 riuscita passa al conto MT5 in euro…`, `test_demo_virtual_capital_never_appears_in_the_mt5_context` |
+| Importi in EUR mostrati come "EUR" grezzo | numero + codice | `money()`: valuta del conto, formato italiano, nessuna conversione; valuta assente = "(valuta N/D)" | `format.test.ts`, `test_mt5_state_reports_the_terminal_balance_in_its_own_currency` |
+| EURUSD non selezionabile in MT5 | catalogo fisso di 8 simboli | in MT5 simboli broker validati (EURUSD predefinito, suffissi) | `test_stale_live_tick_keeps_verified_bars_and_says_so` |
+| Storico che scompare | un tick scaduto azzerava anche le candele | candele conservate, quota N/D con motivo | `test_api_stale_tick_clears_the_quote_but_keeps_verified_bars` |
+| Candele Demo distorte | rumore indipendente, open = close −0,3%, volume a rampa | random walk deterministica, open = close precedente | `test_synthetic_demo_candles_are_continuous_and_ohlc_consistent` |
+
+Limite noto, invariato: se il server MT5 usa un'ora diversa da UTC (es. UTC+2) le candele "nel futuro" sono
+ancora scartate. Serve l'output dello script dal terminale del proprietario per decidere la correzione.
+
 ## Licenze e distribuzione (27/11)
 | Controllo | Esito |
 |---|---|

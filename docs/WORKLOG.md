@@ -1,5 +1,15 @@
 # Registro del lavoro
 
+## 30 novembre — Claude: conto MT5 in euro, 10.000 USD, grafici (PR #11)
+
+Cause trovate: (1) dopo "Verifica MetaTrader 5" l'app restava nel contesto Demo, quindi mostrava il conto
+virtuale Demo (capitale predefinito 10.000 USD) e non il conto MT5; (2) l'API accettava solo 8 simboli
+(azioni/crypto), quindi EURUSD veniva rifiutato in MT5; (3) un tick live scaduto cancellava anche le candele
+valide; (4) le candele Demo sintetiche erano rumore indipendente, tutte verdi, con volume a rampa.
+Correzioni: passaggio automatico al contesto verificato, importi nella valuta del conto (`1.234,56 €`),
+simboli broker in MT5 (EURUSD predefinito, suffissi come `EURUSD.m`), storico conservato senza quota,
+serie Demo continua. Nessuna conversione FX, nessun offset orario, automazione `STOPPED`.
+
 ## 27 novembre — Claude: audit finale e preparazione al merge (PR #11)
 
 Nessun nuovo branch. Audit dei 27 branch remoti (`MASTER_AUDIT.md`): 26 già nella candidata, `mie-modifiche`

@@ -59,11 +59,14 @@ git pull
 Lo script è solo lettura: non invia ordini, non tocca posizioni e non attiva automazioni.
 
 5. Avvia l'app (`.\avvia_web.ps1 -Build`, oppure l'app desktop installata) con MT5 ancora aperto.
-6. Apri **Connessioni** e premi **Verifica MetaTrader 5**. Atteso: stato `connected`. Se non lo è, il
-   messaggio e il riquadro diagnostico indicano la fase (stessa numerazione dello script).
-7. Seleziona il contesto **MetaTrader 5** e apri **Panoramica**. Nel riquadro "Conto MT5" controlla, confrontandoli
+6. Apri **Connessioni** e premi **Verifica MetaTrader 5**. Atteso: stato `connected`; l'app passa da sola al
+   contesto **MetaTrader 5**. Se non lo è, il messaggio e il riquadro diagnostico indicano la fase (stessa
+   numerazione dello script).
+7. Apri **Panoramica**. Nel riquadro "Conto MT5" controlla, confrontandoli
    con il terminale: Server, Broker, Tipo conto "Demo (verificato dal terminale)", Balance, Equity, Margine
-   libero e la valuta del conto. Un valore che il terminale non fornisce compare come `N/D`, mai come 0.
+   libero e la valuta del conto (un conto in euro appare come `1.234,56 €`). Un valore che il terminale non
+   fornisce compare come `N/D`, mai come 0. In **Mercati** lo strumento predefinito è EURUSD; se il broker usa
+   un suffisso (es. `EURUSD.m`) scrivilo in "Simbolo broker" e premi Invio.
 
 Nell'issue #9 basta scrivere "passi 5–7 OK" oppure quale valore non coincide. Non incollare né il numero di
 conto né la password: l'app non li chiede e non li mostra.
