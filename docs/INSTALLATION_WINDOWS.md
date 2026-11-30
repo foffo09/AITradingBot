@@ -73,7 +73,11 @@ Lo script è solo lettura: non invia ordini, non tocca posizioni e non attiva au
    N/D nelle prime barre. Se il conto non è in euro, sotto Balance compare "≈ … €" con coppia e ora del cambio,
    oppure "Controvalore EUR: N/D".
 
-Nell'issue #9 basta scrivere "passi 5–8 OK" oppure quale valore non coincide. Non incollare né il numero di
+9. In **Backtesting** scegli ogni strategia (SMA, RSI, MACD, Bollinger, Breakout) con i parametri predefiniti e
+   premi "Esegui backtest" due volte: atteso stesso risultato entrambe le volte, costi maggiori di zero se ci
+   sono operazioni, nessun ordine.
+
+Nell'issue #9 basta scrivere "passi 5–9 OK" oppure quale valore non coincide. Non incollare né il numero di
 conto né la password: l'app non li chiede e non li mostra.
 
 Come leggere i `FAIL` più probabili:

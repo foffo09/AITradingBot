@@ -1,5 +1,12 @@
 # Registro del lavoro
 
+## 30 novembre (sera) — Claude: strategie di backtest e livelli sul grafico
+
+RSI mean reversion, MACD crossover, Bollinger mean reversion e breakout selezionabili nel Backtesting, con
+parametri validati dal backend e motivo per ogni segnale; long-only, segnale sulla chiusura ed esecuzione
+all'apertura successiva, costi dal motore esistente. Restano fuori dalle proposte operative. Livelli della
+proposta validata tratteggiati sul grafico come "teorici". pytest 972/2, Vitest 92. V1: 8/15 PASS su Mac.
+
 ## 30 novembre (pomeriggio) — Claude: timeframe, indicatori, controvalore EUR (`63aef38`, non pubblicato)
 
 Aggiunti M30/H4/MN1, MACD/Bollinger/ATR/Stocastico (funzioni causali in `src/data/indicators.py`, test a mano e
