@@ -1,5 +1,13 @@
 # Registro del lavoro
 
+## 9 dicembre — Claude: ora del server MT5 calibrata dai tick, XAUUSD, sicurezza CI
+
+Dal collaudo del proprietario (4/12: +3835 s, quotazioni e candele rifiutate): l'offset del server si misura
+da tick che avanzano, arrotondato al quarto d'ora e rimisurato a ogni lettura; tick e candele convertiti in
+UTC; residuo mostrato e segnali bloccati oltre 60 s. `symbol_select` prima delle letture, XAUUSD predefinito.
+Script `scripts/windows/diagnostica_mt5.ps1` (anche `w32tm`, candele per timeframe). CI: gitleaks su tutta la
+cronologia, pip-audit, npm audit; Dependabot. `PIANO_V1.md` con lo stato delle fasi 0–9.
+
 ## 30 novembre (notte) — Claude: diagnostica ora server MT5, collaudo Windows unico
 
 `check_mt5_api` stima il fuso del server MT5 dallo scarto misurato sul tick (solo diagnostica, mai applicato).

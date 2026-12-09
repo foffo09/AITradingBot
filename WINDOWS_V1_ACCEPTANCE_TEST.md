@@ -17,8 +17,8 @@ numero di conto o screenshot che li mostrano.
 ## 1. Requisiti (una tantum)
 
 - Windows 10/11 x64; Python 3.11 (`py -3.11 --version`); Git; Node ≥ 22.12 (`node --version`).
-- MetaTrader 5 installato, **aperto**, collegato a un conto **Demo**; in Market Watch visibile EURUSD (o il nome
-  del broker, es. `EURUSD.m`: in quel caso usalo ovunque al posto di `EURUSD`).
+- MetaTrader 5 installato, **aperto**, collegato a un conto **Demo**. Strumento principale: `XAUUSD` (l'app lo
+  aggiunge da sola al Market Watch; se il broker usa un altro nome, usalo ovunque al posto di `XAUUSD`).
 - Il checkout esistente del progetto (non serve un nuovo clone).
 
 ## 2. Controlli preliminari e aggiornamento
@@ -59,11 +59,19 @@ npx vitest run 2>&1 | Tee-Object collaudo\vitest.txt | Select-String "Tests"
 ```
 PASS: pytest `0 failed` (circa 975 passati su Windows); Vitest `0 failed`.
 
-## 5. Verifica MT5 dallo script (9 passi, solo lettura)
+## 5. Diagnostica MT5 (solo lettura, simbolo XAUUSD)
 
+Con MT5 aperto su un giorno feriale (mercato dell'oro aperto):
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.check_mt5_api --symbol EURUSD 2>&1 | Tee-Object collaudo\mt5_check.txt
+powershell -ExecutionPolicy Bypass -File .\scripts\windows\diagnostica_mt5.ps1 -Symbol XAUUSD
 ```
+Produce `collaudo\diagnostica_mt5.json`. Contiene:
+- ora locale e UTC del PC;
+- scarto dell'orologio del PC dall'ora di rete (`w32tm`, sola lettura);
+- versione del terminale, server e valuta del conto;
+- offset del server misurato dai tick;
+- candele per ciascuno dei 9 timeframe;
+- l'esito dei 9 passi qui sotto.
 
 | Passo | PASS se | Se FAIL |
 |---|---|---|
@@ -73,8 +81,8 @@ PASS: pytest `0 failed` (circa 975 passati su Windows); Vitest `0 failed`.
 | 4 connessione | `read-only, verified` | leggi il motivo: conto non Demo, terminale non connesso al server |
 | 5 conto | `currency/server present` | allega l'output |
 | 6 quotazione | `digits 5` (3 per le coppie JPY) | se c'è "… s vs UTC" vedi passo 8 |
-| 7 candele | `200 bars` | simbolo non in Market Watch: usa il nome del broker |
-| 8 orari | età della quota 0–120 s | se compare "server clock looks like UTC+02:00" il broker usa l'ora del server: **è il dato che serve a Claude**, non correggerlo a mano |
+| 7 candele | `200 bars` (e un numero > 0 per ogni timeframe in `bars_per_timeframe`) | "Symbol … is not available": usa il nome esatto del broker |
+| 8 orari | `server UTC+1 h measured from live XAUUSD ticks; PC clock skew` entro ±60 s | skew oltre 60 s: sincronizza l'ora di Windows (Impostazioni → Ora e lingua → Sincronizza ora) e ripeti; "not calibrated": mercato chiuso, riprova in orario di mercato |
 | 9 chiusura | `service exit 0` | allega l'output |
 
 In fondo: `MT5 API CHECK: PASS`. La riga `MT5 MARKET READ` dice se le candele sono state accettate.
@@ -120,19 +128,19 @@ Un campo che il terminale non fornisce deve essere `N/D`, mai `0`. Non deve comp
 
 ## 9. Grafici e timeframe
 
-**Mercati**, contesto MetaTrader 5, strumento EURUSD.
+**Mercati**, contesto MetaTrader 5, strumento XAUUSD (predefinito).
 
 1. Per ciascun intervallo **1 min, 5 min, 15 min, 30 min, 1 ora, 4 ore, 1 giorno, 1 settimana, 1 mese**: le
    candele compaiono, prezzi con 5 decimali, nessuna candela "esplosa".
-   PASS per intervallo; se compare "Terminal bars are … ahead of UTC" annota l'intervallo (è il problema
-   dell'ora del server, sezione 5 passo 8).
+   PASS per intervallo. Sotto il grafico deve comparire "Ora server MT5: UTC+… · scarto orologio PC … s".
 2. Intervallo 1 ora: confronta l'**ultima candela chiusa** con MT5 (grafico H1, finestra Dati con Ctrl+D):
-   Open/High/Low/Close uguali. Annota l'orario mostrato da MT5 e quello dell'app (l'app mostra UTC).
+   Open/High/Low/Close uguali. L'orario dell'app (UTC) deve essere quello di MT5 meno l'offset del server
+   (es. candela MT5 delle 14:00 con server UTC+1 = 13:00 UTC nell'app).
 3. Bid/Ask sopra il grafico: uguali a Market Watch, oppure `N/D` con il motivo, e le candele restano visibili.
 4. Attiva SMA10, BB20, RSI14, Stoch %K, MACD, ATR14: ognuno nel suo pannello; nelle prime barre la linea
    manca (N/D), poi compare.
 5. Zoom con rotella, trascinamento, pulsante "Adatta", crosshair con OHLC in alto: funzionano.
-6. Scrivi `EURUSD` (o il nome con suffisso) in "Simbolo broker" e premi Invio: il grafico si aggiorna.
+6. Scrivi `EURUSD` in "Simbolo broker" e premi Invio: il grafico passa a EURUSD con 5 decimali.
 
 ## 10. Strategie e backtesting
 
@@ -173,7 +181,7 @@ SHA collaudato:
 Sezione 2 aggiornamento: PASS / FAIL
 Sezione 3 dipendenze: PASS / FAIL
 Sezione 4 test automatici: pytest … passati / … falliti; vitest … / …
-Sezione 5 script MT5: righe PASS/FAIL 1–9 (incolla le 9 righe e la riga MT5 API CHECK)
+Sezione 5 diagnostica: allega collaudo\diagnostica_mt5.json (o incolla le 9 righe PASS/FAIL)
 Sezione 7 conto: tabella compilata (senza numero di conto)
 Sezione 8 valuta: valuta del conto … ; PASS / FAIL
 Sezione 9 grafici: intervalli OK … ; intervalli con errore … ; confronto H1: uguale / diverso (orari MT5 … / app …)
