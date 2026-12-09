@@ -61,6 +61,16 @@ def steps(report):
     connected = (report.get('connection') or {}).get('status') == 'connected'
     market = report.get('market') or {}
     age, bar_age = market.get('quote_age_s'), market.get('last_bar_age_s')
+    clock = report.get('clock')
+    from src.broker.mt5_readonly import max_clock_skew_s
+    limit = max_clock_skew_s()
+    if clock:
+        clock_text = (f"server UTC{clock['offset_s'] / 3600:+g} h measured from live {clock['symbol']} ticks; "
+                      f"PC clock skew {clock['residual_s']:+g} s (limit {limit:g} s)")
+        if abs(clock['residual_s']) > limit:
+            clock_text += ' -> synchronise Windows time (Settings > Time > Sync now); signals stay blocked'
+    else:
+        clock_text = 'server clock not calibrated (no live tick: market closed or feed idle)'
     reason = (report.get('connection') or {}).get('reason') or diagnostics.get('reason')
     skipped = None if market else 'not read: no verified connection'
     return [
@@ -71,10 +81,9 @@ def steps(report):
         ('5 account', connected and {'currency', 'server'} <= set(report.get('account_fields_present') or ()), 'currency/server present (values not printed beyond server name)'),
         ('6 quote', market.get('quote_timestamp') is not None, skipped or (market.get('reason') if market.get('quote_timestamp') is None else f"digits {market.get('price_digits')}")),
         ('7 bars', bool(market.get('bars')), skipped or f"{market.get('bars', 0)} bars"),
-        ('8 timestamps', age is not None and 0 <= age <= 120 and bar_age is not None and bar_age >= 0,
-         skipped or (f"quote age {age} s, last bar age {bar_age} s vs UTC (no offset applied); {market.get('reason') or ''}".strip('; ')
-                     + (f" -> server clock looks like {offset['nearest_utc_offset']} (residual {offset['residual_s']} s; diagnostic only)"
-                        if (offset := server_offset(market.get('reason'))) and offset['consistent'] else ''))),
+        ('8 timestamps', bool(clock) and abs(clock['residual_s']) <= limit and age is not None and bar_age is not None,
+         skipped or f"{clock_text}; quote age {age} s, last bar age {bar_age} s after correction"
+                    + (f"; {market['reason']}" if age is None and market.get('reason') else '')),
         ('9 shutdown', report.get('service_exit_code') == 0, f"service exit {report.get('service_exit_code')}"),
     ]
 
@@ -83,6 +92,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--binary', type=Path, help='frozen sidecar instead of the source service')
     parser.add_argument('--symbol', default='EURUSD', help='symbol in Market Watch for the quote/bars read (default EURUSD)')
+    parser.add_argument('--json-out', type=Path, help='also write the report as JSON to this file')
     parser.add_argument('--expect-phase', help='CI without a terminal: succeed if the worker started and stopped at this phase')
     args = parser.parse_args(argv)
     data = Path(tempfile.mkdtemp(prefix='aitb-mt5-check-'))
@@ -134,7 +144,12 @@ def main(argv=None):
                                 'quote_age_s': round(time.time() - datetime.fromisoformat(quote_time).timestamp(), 1) if quote_time else None,
                                 'bars': len(bars),
                                 'last_bar_age_s': round(time.time() - bars[-1]['time']) if bars else None}
-            report['server_time'] = server_offset(market.get('reason'))
+            report['clock'] = (market.get('quote') or {}).get('clock') or (market.get('metadata') or {}).get('clock')
+            report['raw_server_gap'] = server_offset(market.get('reason'))
+            report['bars_per_timeframe'] = {}
+            for interval in ('1Min', '5Min', '15Min', '30Min', '1Hour', '4Hour', '1Day', '1Week', '1Month'):
+                answer = call(f'/api/v1/market?context=mt5&interval={interval}&symbol={escape(args.symbol)}')
+                report['bars_per_timeframe'][interval] = len(answer.get('bars') or []) or answer.get('reason')
     finally:
         try:
             service.stdin.write('shutdown\n')
@@ -145,6 +160,9 @@ def main(argv=None):
             report['service_exit_code'] = 'killed after 30 s'
     report['local_utc_offset'] = time.strftime('%z')
     print(json.dumps(report, indent=2, ensure_ascii=False))
+    if args.json_out:
+        args.json_out.write_text(json.dumps({**report, 'steps': [{'step': n, 'pass': ok, 'detail': d} for n, ok, d in steps(report)]},
+                                            indent=2, ensure_ascii=False), encoding='utf-8')
     for name, ok, detail in steps(report):
         print(f"{'PASS' if ok else 'FAIL'}  {name}: {detail}")
     if args.expect_phase:

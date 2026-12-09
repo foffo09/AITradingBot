@@ -15,6 +15,36 @@ import time
 SOURCE = 'MetaTrader 5 terminal'
 INITIALIZE_TIMEOUT_MS = 5000
 _TERMINAL_IMAGES = ('terminal64.exe', 'terminal.exe')
+# MT5 stamps ticks and bars with the trade server's wall clock written as epoch seconds (not UTC).
+# Server zones are whole quarter hours; the offset is measured from live ticks, never configured.
+CLOCK_QUANTUM_S = 900
+_MAX_ABS_OFFSET_S = 14 * 3600
+_CALIBRATION_WAIT_S = 1.5
+_CLOCK_SYMBOLS_MAX = 30
+QUOTE_MAX_AGE_S = 120
+
+
+def estimate_clock(server_epoch_s, utc_now_s):
+    """Offset of the server clock from a *live* tick: nearest quarter hour; the rest is clock skew/latency."""
+    gap = server_epoch_s - utc_now_s
+    offset = round(gap / CLOCK_QUANTUM_S) * CLOCK_QUANTUM_S
+    if abs(offset) > _MAX_ABS_OFFSET_S:
+        return None
+    return {'offset_s': int(offset), 'residual_s': round(gap - offset, 1)}
+
+
+def max_clock_skew_s():
+    """Residual skew above which MT5 data stays visible but signals are blocked (env MT5_MAX_CLOCK_SKEW_SECONDS)."""
+    import os
+    try:
+        value = float(os.environ.get('MT5_MAX_CLOCK_SKEW_SECONDS', '60'))
+    except ValueError:
+        return 60.0
+    return value if 1 <= value <= CLOCK_QUANTUM_S / 2 else 60.0
+
+
+def clock_ok_for_signals(clock):
+    return isinstance(clock, dict) and abs(clock.get('residual_s', math.inf)) <= max_clock_skew_s()
 
 
 class MT5ReadError(ValueError):
@@ -79,6 +109,55 @@ class MT5ReadOnly:
     def __init__(self):
         self._module = None
         self._reason = 'Explicit terminal connection required.'
+        self._clock = None
+        self._seen = {}
+        self._clock_symbols = []
+
+    def _observe(self, symbols):
+        """Re-measure the server offset from ticks that changed since the last look (a changing tick is live).
+
+        Re-done on every read, so a daylight-saving change on the server is picked up by the next live tick.
+        """
+        best = None
+        for symbol in dict.fromkeys(symbols):
+            try:
+                milliseconds = self._module.symbol_info_tick(symbol).time_msc
+            except Exception:
+                continue
+            if isinstance(milliseconds, bool) or not isinstance(milliseconds, Integral) or milliseconds <= 0:
+                continue
+            previous = self._seen.get(symbol)
+            self._seen[symbol] = milliseconds
+            # Only an advancing tick proves new ticks are arriving; after a server DST step back the next
+            # advancing tick (one read later) recalibrates.
+            if previous is not None and milliseconds > previous and (best is None or milliseconds > best[1]):
+                best = (symbol, milliseconds)
+        if best is not None:
+            clock = estimate_clock(best[1] / 1000, time.time())
+            if clock is not None:
+                self._clock = {**clock, 'symbol': best[0], 'measured_at': _now_iso()}
+        return self._clock
+
+    def _calibrate_at_connect(self):
+        try:
+            self._clock_symbols = [item.name for item in (self._module.symbols_get() or ())
+                                   if getattr(item, 'visible', False)][:_CLOCK_SYMBOLS_MAX]
+        except Exception:
+            self._clock_symbols = []
+        deadline = time.monotonic() + _CALIBRATION_WAIT_S
+        self._observe(self._clock_symbols)
+        while self._clock is None and self._clock_symbols and time.monotonic() < deadline:
+            time.sleep(0.1)
+            self._observe(self._clock_symbols)
+
+    def _select(self, terminal, symbol):
+        # Adds the symbol to Market Watch so ticks and history are served; not a trading action.
+        if not terminal.symbol_select(symbol, True):
+            raise MT5ReadError(f'Symbol {symbol} is not available on this trade server (check the exact name, e.g. XAUUSD).')
+
+    def _uncalibrated(self, what):
+        return MT5ReadError(f'MT5 server clock not calibrated yet: no live tick seen (market closed or feed idle); '
+                            f'{what} cannot be placed in UTC.', status='stale')
 
     def connect(self):
         """Connect read-only and report the outcome of every phase (status, phase, reason, MT5 code, time)."""
@@ -115,6 +194,8 @@ class MT5ReadOnly:
                 raise MT5ReadError('Terminal is not connected to its trade server.')
             phase = 'account'
             _demo_account(module, module.account_info())
+            self._clock, self._seen = None, {}
+            self._calibrate_at_connect()
         except Exception as error:
             reason = str(error) if isinstance(error, MT5ReadError) else f'{phase} failed ({type(error).__name__}).'
             mt5_error = _last_error(module)
@@ -184,7 +265,10 @@ class MT5ReadOnly:
     def latest_quote(self, symbol):
         import pandas as pd
         try:
-            tick = self._terminal().symbol_info_tick(symbol)
+            terminal = self._terminal()
+            self._select(terminal, symbol)
+            clock = self._observe([symbol, *self._clock_symbols])
+            tick = terminal.symbol_info_tick(symbol)
             if tick is None:
                 raise MT5ReadError('Terminal quote unavailable; no historical-price fallback.')
             bid, ask = _number(tick.bid), _number(tick.ask)
@@ -193,13 +277,19 @@ class MT5ReadOnly:
             milliseconds = tick.time_msc
             if isinstance(milliseconds, bool) or not isinstance(milliseconds, Integral) or milliseconds <= 0:
                 raise MT5ReadError('Terminal quote timestamp unavailable.')
-            timestamp = pd.Timestamp(milliseconds, unit='ms', tz='UTC')
+            if clock is None:
+                gap = milliseconds / 1000 - time.time()
+                raise MT5ReadError(f'MT5 server clock not calibrated yet: no live tick seen (market closed or feed idle); '
+                                   f'raw tick ({gap:+.0f} s vs UTC).', status='stale')
+            timestamp = pd.Timestamp(milliseconds / 1000 - clock['offset_s'], unit='s', tz='UTC')
             age = (pd.Timestamp.now(tz='UTC') - timestamp).total_seconds()
-            if not 0 <= age <= 120:
-                # Many brokers stamp ticks in server time (e.g. UTC+2): report the gap instead of guessing a zone.
-                raise MT5ReadError(f'Terminal quote is stale or in the future ({-age:+.0f} s vs UTC; '
-                                   'MT5 server time may not be UTC).', status='stale')
-            return {'bid': bid, 'ask': ask, 'price': bid + (ask - bid) / 2, 'timestamp': timestamp.isoformat(), 'source': f'{SOURCE} tick'}
+            if age > QUOTE_MAX_AGE_S:
+                raise MT5ReadError(f'Last tick is {age:.0f} s old after server-time correction '
+                                   f"(server UTC{clock['offset_s'] / 3600:+g} h): market closed or feed idle.", status='stale')
+            if age < -CLOCK_QUANTUM_S / 2:
+                raise MT5ReadError(f'Terminal quote is {-age:.0f} s ahead of UTC even after server-time correction.', status='stale')
+            return {'bid': bid, 'ask': ask, 'price': bid + (ask - bid) / 2, 'timestamp': timestamp.isoformat(),
+                    'source': f'{SOURCE} tick', 'clock': clock}
         except MT5ReadError:
             raise
         except Exception:
@@ -210,20 +300,26 @@ class MT5ReadOnly:
         import pandas as pd
         try:
             terminal = self._terminal()
+            self._select(terminal, symbol)
+            clock = self._observe([symbol, *self._clock_symbols])
             name = {'1Min': 'TIMEFRAME_M1', '5Min': 'TIMEFRAME_M5', '15Min': 'TIMEFRAME_M15', '30Min': 'TIMEFRAME_M30', '1Hour': 'TIMEFRAME_H1',
                     '4Hour': 'TIMEFRAME_H4', '1Day': 'TIMEFRAME_D1', '1Week': 'TIMEFRAME_W1', '1Month': 'TIMEFRAME_MN1'}[interval]
             rates = terminal.copy_rates_from_pos(symbol, getattr(terminal, name), 0, 200)
             if rates is None or not len(rates):
                 raise MT5ReadError('Terminal bars unavailable.')
+            if clock is None:
+                raise self._uncalibrated('bars')
             data = pd.DataFrame(rates).rename(columns={'tick_volume': 'volume'})
-            data['timestamp'] = pd.to_datetime(data['time'], unit='s', utc=True, errors='raise')
+            # Server wall clock -> UTC with the measured offset. shortcut: one offset for the whole history,
+            # so bars from before a server DST change are off by that hour; per-bar DST needs the broker's zone rules.
+            data['timestamp'] = pd.to_datetime(data['time'] - clock['offset_s'], unit='s', utc=True, errors='raise')
             timestamps = data['timestamp']
             values = data[['open', 'high', 'low', 'close', 'volume']]
             if any(pd.api.types.is_bool_dtype(dtype) for dtype in values.dtypes):
                 raise MT5ReadError('Terminal bar prices and volume cannot be boolean.')
             ahead = (timestamps.max() - pd.Timestamp.now(tz='UTC')).total_seconds()
-            if ahead > 0:
-                raise MT5ReadError(f'Terminal bars are {ahead:+.0f} s ahead of UTC; MT5 server time may not be UTC.')
+            if ahead > CLOCK_QUANTUM_S / 2:
+                raise MT5ReadError(f'Terminal bars are {ahead:+.0f} s ahead of UTC even after server-time correction.')
             if (
                 timestamps.isna().any() or timestamps.duplicated().any()
                 or not timestamps.is_monotonic_increasing
@@ -241,7 +337,7 @@ class MT5ReadOnly:
                 digits = None
             # Broker-declared quote precision (EURUSD 5, USDJPY 3); absent or odd values stay unknown.
             price_digits = digits if isinstance(digits, Integral) and not isinstance(digits, bool) and 0 <= digits <= 10 else None
-            data.attrs.update(source=f'{SOURCE} (broker bars; tick volume)', quality='real', volume_unit='ticks', interval=interval, fetched_at=pd.Timestamp.now(tz='UTC').isoformat(), price_digits=price_digits)
+            data.attrs.update(source=f'{SOURCE} (broker bars; tick volume)', quality='real', volume_unit='ticks', interval=interval, fetched_at=pd.Timestamp.now(tz='UTC').isoformat(), price_digits=price_digits, clock=clock)
             return data
         except MT5ReadError:
             raise

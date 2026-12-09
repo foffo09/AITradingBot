@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -17,7 +18,15 @@ def terminal(monkeypatch):
         connected=True, positions=(), orders=(),
         tick=SimpleNamespace(bid=100., ask=101., time_msc=int(now.timestamp() * 1000)),
         rows=rows, initializations=[], shutdowns=[], symbol=SimpleNamespace(digits=5),
+        # Test fixture, never app data: a live feed stamps each new tick with the server clock (UTC + offset).
+        live=True, server_offset_s=0, pc_skew_s=0, sequence=0, unknown_symbols=set(),
     )
+
+    def tick(symbol):
+        if state.tick is not None and state.live:
+            state.sequence += 1
+            state.tick.time_msc = int((time.time() + state.server_offset_s + state.pc_skew_s) * 1000) + state.sequence
+        return state.tick
     module = SimpleNamespace(
         initialize=lambda **kwargs: state.initializations.append(kwargs) or True,
         shutdown=lambda: state.shutdowns.append(True),
@@ -25,10 +34,12 @@ def terminal(monkeypatch):
         account_info=lambda: state.account,
         positions_get=lambda: state.positions,
         orders_get=lambda: state.orders,
-        symbol_info_tick=lambda symbol: state.tick,
+        symbol_info_tick=tick,
+        symbol_select=lambda symbol, enable: symbol not in state.unknown_symbols,
+        symbols_get=lambda: (SimpleNamespace(name='XAUUSD', visible=True), SimpleNamespace(name='HIDDEN', visible=False)),
         copy_rates_from_pos=lambda *args: state.rows,
         symbol_info=lambda symbol: state.symbol,
-        TIMEFRAME_D1=1440, ACCOUNT_TRADE_MODE_DEMO=0,
+        TIMEFRAME_D1=1440, TIMEFRAME_H1=60, ACCOUNT_TRADE_MODE_DEMO=0,
     )
     monkeypatch.setattr(mt5_readonly, 'sys', SimpleNamespace(platform='win32'))
     monkeypatch.setattr(mt5_readonly, 'importlib', SimpleNamespace(import_module=lambda name: module))
@@ -81,28 +92,111 @@ def test_quote_is_real_bid_ask_with_utc_timestamp_and_midpoint(terminal):
 @pytest.mark.parametrize('field,value', [('bid', float('nan')), ('ask', float('inf')), ('bid', True), ('bid', -1), ('ask', 99), ('time_msc', None), ('time_msc', True), ('time_msc', 0)])
 def test_invalid_tick_never_falls_back_to_historical_close(terminal, field, value):
     reader, state = terminal
+    state.live = False
     setattr(state.tick, field, value)
     with pytest.raises(ValueError):
         reader.latest_quote('AAPL')
 
 
-@pytest.mark.parametrize('age', [121, -10])
+@pytest.mark.parametrize('age', [121, -600])
 def test_stale_and_future_quote_are_rejected(terminal, age):
+    """After calibration (offset 0): older than 120 s is stale; more than half a quarter hour ahead is impossible."""
     reader, state = terminal
+    state.live = False
     state.tick.time_msc = int((pd.Timestamp.now(tz='UTC') - pd.Timedelta(seconds=age)).timestamp() * 1000)
     with pytest.raises(ValueError):
         reader.latest_quote('AAPL')
 
 
-def test_server_time_ahead_of_utc_is_reported_not_converted(terminal):
+@pytest.mark.parametrize('gap,offset,residual', [(3835, 3600, 235), (7193, 7200, -7), (-1800, -1800, 0), (0.4, 0, 0.4), (19800, 19800, 0)])
+def test_offset_is_the_nearest_quarter_hour_and_the_rest_is_reported(gap, offset, residual):
+    clock = mt5_readonly.estimate_clock(1_000_000 + gap, 1_000_000)
+    assert clock['offset_s'] == offset and clock['residual_s'] == pytest.approx(residual)
+
+
+def test_offsets_beyond_real_time_zones_are_not_accepted():
+    assert mt5_readonly.estimate_clock(1_000_000 + 15 * 3600, 1_000_000) is None
+
+
+def _server_bars(state, hours_ago=1):
+    """Bar stamped like MT5 does: server wall clock written as epoch seconds."""
+    server = int(time.time() - hours_ago * 3600 + state.server_offset_s)
+    state.rows['time'][0] = server - server % 3600
+    return state.rows['time'][0] - state.server_offset_s
+
+
+def test_owner_case_server_utc_plus_1_and_pc_clock_235_s_behind(terminal):
+    """Owner's Windows run (4 Dec): terminal ~3835 s ahead of UTC. Offset UTC+1 is applied, 235 s stays visible."""
     reader, state = terminal
-    ahead = pd.Timestamp.now(tz='UTC') + pd.Timedelta(hours=2)
-    state.tick.time_msc = int(ahead.timestamp() * 1000)
-    with pytest.raises(mt5_readonly.MT5ReadError, match=r'\+7\d{3} s vs UTC'):
-        reader.latest_quote('AAPL')
-    state.rows['time'][0] = int(ahead.timestamp())
-    with pytest.raises(mt5_readonly.MT5ReadError, match=r'\+7\d{3} s ahead of UTC'):
-        reader.market_data('AAPL', '1Day')
+    state.server_offset_s, state.pc_skew_s = 3600, 235
+    reader.connect()
+    quote = reader.latest_quote('XAUUSD')
+    assert quote['clock']['offset_s'] == 3600 and 233 <= quote['clock']['residual_s'] <= 237
+    age = time.time() - datetime.fromisoformat(quote['timestamp']).timestamp()
+    assert -240 < age < -230, 'converted tick keeps the measured skew, nothing hides it'
+    expected = _server_bars(state)
+    data = reader.market_data('XAUUSD', '1Hour')
+    assert int(data['timestamp'].iloc[-1].timestamp()) == expected, 'bars moved from server time to UTC'
+    assert data.attrs['clock']['offset_s'] == 3600
+    assert not mt5_readonly.clock_ok_for_signals(data.attrs['clock']), 'skew above 60 s blocks signals'
+
+
+def test_synchronised_pc_clock_allows_signals_and_threshold_is_configurable(terminal, monkeypatch):
+    reader, state = terminal
+    state.server_offset_s = 7200
+    reader.connect()
+    clock = reader.latest_quote('XAUUSD')['clock']
+    assert clock['offset_s'] == 7200 and mt5_readonly.clock_ok_for_signals(clock)
+    monkeypatch.setenv('MT5_MAX_CLOCK_SKEW_SECONDS', '300')
+    assert mt5_readonly.max_clock_skew_s() == 300
+    assert mt5_readonly.clock_ok_for_signals({'offset_s': 3600, 'residual_s': 235})
+    for invalid in ('abc', '0', '1000'):
+        monkeypatch.setenv('MT5_MAX_CLOCK_SKEW_SECONDS', invalid)
+        assert mt5_readonly.max_clock_skew_s() == 60
+
+
+def test_server_dst_change_is_picked_up_by_the_next_live_tick(terminal):
+    reader, state = terminal
+    state.server_offset_s = 7200
+    reader.connect()
+    assert reader.latest_quote('XAUUSD')['clock']['offset_s'] == 7200
+    state.server_offset_s = 3600  # broker leaves summer time: the server clock steps back one hour
+    with pytest.raises(mt5_readonly.MT5ReadError):
+        reader.latest_quote('XAUUSD')  # first tick after the step looks an hour old: refused, not guessed
+    assert reader.latest_quote('XAUUSD')['clock']['offset_s'] == 3600
+
+
+def test_market_closed_at_connect_leaves_the_clock_uncalibrated_and_data_unplaced(terminal):
+    reader, state = terminal
+    state.live = False
+    state.tick.time_msc = int((time.time() + 3600 - 2 * 86400) * 1000)  # Friday's last tick, read on Sunday
+    reader.connect()
+    with pytest.raises(mt5_readonly.MT5ReadError, match='not calibrated') as quote:
+        reader.latest_quote('XAUUSD')
+    assert quote.value.status == 'stale'
+    with pytest.raises(mt5_readonly.MT5ReadError, match='bars cannot be placed in UTC'):
+        reader.market_data('XAUUSD', '1Hour')
+
+
+def test_tick_that_stops_after_calibration_is_stale_not_reused(terminal):
+    reader, state = terminal
+    state.server_offset_s = 3600
+    reader.connect()
+    reader.latest_quote('XAUUSD')
+    state.live = False
+    state.tick.time_msc = int((time.time() + 3600 - 600) * 1000)
+    with pytest.raises(mt5_readonly.MT5ReadError, match=r'600 s old after server-time correction') as stale:
+        reader.latest_quote('XAUUSD')
+    assert stale.value.status == 'stale'
+
+
+def test_unknown_symbol_is_reported_by_name(terminal):
+    reader, state = terminal
+    state.unknown_symbols = {'GOLD'}
+    with pytest.raises(mt5_readonly.MT5ReadError, match='Symbol GOLD is not available'):
+        reader.latest_quote('GOLD')
+    with pytest.raises(mt5_readonly.MT5ReadError, match='Symbol GOLD is not available'):
+        reader.market_data('GOLD', '1Hour')
 
 
 @pytest.mark.parametrize('digits,expected', [(5, 5), (3, 3), (0, 0), (None, None), (True, None), (11, None), (-1, None)])
@@ -156,11 +250,12 @@ def test_api_stale_tick_clears_the_quote_but_keeps_verified_bars(terminal, tmp_p
     first = client.get('/api/v1/market?context=mt5&symbol=AAPL').json()
     assert first['status'] == 'ready'
     assert first['quote']['bid'] == 100
+    state.live = False
     state.tick.time_msc = int((pd.Timestamp.now(tz='UTC') - pd.Timedelta(minutes=5)).timestamp() * 1000)
     stale = client.get('/api/v1/market?context=mt5&symbol=AAPL').json()
     assert stale['quote'] is None, 'earlier quote must not be reused'
     assert stale['status'] == 'ready' and stale['bars'] == first['bars']
-    assert stale['reason'].startswith('Historical bars available; live quote unavailable: Terminal quote is stale')
+    assert stale['reason'].startswith('Historical bars available; live quote unavailable: Last tick is 300 s old')
 
 
 def test_nonfinite_native_position_clears_entire_snapshot(terminal):
@@ -304,5 +399,6 @@ def test_usd_account_gets_eur_rate_only_from_a_fresh_broker_eurusd_tick(terminal
     assert conversion['pair'] == 'EURUSD' and conversion['rate'] == pytest.approx(1.0801)
     assert conversion['timestamp'] and conversion['source'].startswith('MetaTrader 5 terminal')
     assert account['balance'] == 1000, 'native balance untouched'
+    state.live = False
     state.tick.time_msc -= 10 * 60 * 1000
     assert reader.snapshot()['account']['eur_conversion'] is None, 'stale rate -> N/D, never a guess'

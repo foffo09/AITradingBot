@@ -62,6 +62,14 @@ function persist(key: string, value: string) {
     /* Le preferenze restano attive nella sessione se lo storage è bloccato. */
   }
 }
+// MT5 stamps times with the server clock: show the measured offset and the PC clock skew left after correction.
+function serverClock(clock: unknown): string {
+  if (!clock || typeof clock !== "object") return "";
+  const c = clock as RecordData;
+  if (typeof c.offset_s !== "number" || typeof c.residual_s !== "number") return "";
+  const hours = c.offset_s / 3600;
+  return ` Ora server MT5: UTC${hours >= 0 ? "+" : ""}${number(hours)} (misurata dai tick, convertita in UTC) · scarto orologio PC ${c.residual_s >= 0 ? "+" : ""}${number(c.residual_s)} s.`;
+}
 function ErrorNote({ children }: { children: ReactNode }) {
   return (
     <p className="notice error" role="alert">
@@ -1107,7 +1115,7 @@ export default function App() {
   // MT5 reads the broker's symbols (forex); the other contexts use the fixed catalogue.
   const switchContext = (next: Context) => {
     clear();
-    if ((next === "mt5") !== (context === "mt5")) setSymbol(next === "mt5" ? "EURUSD" : "AAPL");
+    if ((next === "mt5") !== (context === "mt5")) setSymbol(next === "mt5" ? "XAUUSD" : "AAPL");
     setContext(next);
   };
   const refresh = useCallback(() => {
@@ -1247,7 +1255,7 @@ export default function App() {
           Simbolo broker
           <input
             aria-label="Simbolo broker"
-            placeholder="es. EURUSD.m"
+            placeholder="es. XAUUSD.m"
             maxLength={32}
             onKeyDown={(e) => {
               const next = e.currentTarget.value.trim();
@@ -1327,6 +1335,7 @@ export default function App() {
         Acquisizione storico: {instant(market?.as_of)} · Qualità: {text(market?.metadata?.quality)}
         {" · "}Calendario: {text(market?.metadata?.bar_calendar)}
         {" · "}Contratto barre: {text(market?.metadata?.bar_time_contract)}.
+        {serverClock(market?.metadata?.clock)}
         Le barre possono essere in formazione. Lo storico non è una quota corrente.
       </p>
     </section>

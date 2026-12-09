@@ -108,12 +108,21 @@ class Bar(Output):
         return self
 
 
+class ServerClock(Output):
+    """MT5 server offset measured from live ticks; residual is the PC clock skew left after correction."""
+    offset_s: int
+    residual_s: float
+    symbol: str
+    measured_at: str
+
+
 class Quote(Output):
     bid: Price
     ask: Price
     price: Price
     timestamp: str
     source: str
+    clock: ServerClock | None = None
 
     @model_validator(mode='after')
     def ordered_spread(self):

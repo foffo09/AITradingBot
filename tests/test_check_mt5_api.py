@@ -1,8 +1,11 @@
 from scripts.check_mt5_api import server_offset, steps
 
 
-def connected_report(**market):
-    return {'connection': {'status': 'connected'}, 'account_fields_present': ['currency', 'server', 'equity'],
+CLOCK = {'offset_s': 7200, 'residual_s': 1.5, 'symbol': 'XAUUSD', 'measured_at': '2026-12-09T10:00:00+00:00'}
+
+
+def connected_report(clock=CLOCK, **market):
+    return {'connection': {'status': 'connected'}, 'account_fields_present': ['currency', 'server', 'equity'], 'clock': clock,
             'diagnostics': {'phase': 'connected', 'worker': {'pid': 4321}}, 'service_exit_code': 0,
             'market': {'quote_timestamp': '2026-11-25T10:00:00+00:00', 'quote_age_s': 1.5, 'bars': 200,
                        'last_bar_age_s': 900, 'price_digits': 5, 'reason': None, **market}}
@@ -33,5 +36,14 @@ def test_server_offset_is_a_diagnostic_estimate_from_the_measured_tick_gap():
     assert server_offset('... (-300 s vs UTC; ...)')['consistent'] is False, 'a plainly stale tick is not a zone'
     assert server_offset('... (+5000 s vs UTC; ...)')['consistent'] is False, 'far from a quarter hour'
     assert server_offset('Terminal bars unavailable.') is None
-    result = {name: detail for name, _, detail in steps(connected_report(quote_timestamp=None, quote_age_s=None, reason=reason))}
-    assert 'UTC+02:00' in result['8 timestamps'] and 'diagnostic only' in result['8 timestamps']
+
+
+def test_timestamp_step_reports_the_measured_server_clock_and_blocks_a_skewed_pc():
+    ok = {name: (passed, detail) for name, passed, detail in steps(connected_report())}
+    assert ok['8 timestamps'][0] and 'server UTC+2 h measured from live XAUUSD ticks' in ok['8 timestamps'][1]
+    skewed = {name: (passed, detail) for name, passed, detail in
+              steps(connected_report(clock={**CLOCK, 'offset_s': 3600, 'residual_s': 235.0}, quote_age_s=-235))}
+    assert not skewed['8 timestamps'][0] and 'PC clock skew +235 s' in skewed['8 timestamps'][1]
+    assert 'synchronise Windows time' in skewed['8 timestamps'][1]
+    closed = {name: (passed, detail) for name, passed, detail in steps(connected_report(clock=None, quote_timestamp=None, quote_age_s=None))}
+    assert not closed['8 timestamps'][0] and 'not calibrated' in closed['8 timestamps'][1]

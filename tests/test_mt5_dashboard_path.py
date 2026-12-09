@@ -98,3 +98,21 @@ def test_connecting_and_reading_mt5_leaves_automation_stopped_and_execution_disa
     c.get('/api/v1/proposal?context=mt5&symbol=EURUSD&interval=1Hour')
     automation = c.get('/api/v1/state?context=mt5').json()['automation']
     assert automation['state'] == 'STOPPED' and automation['execution_enabled'] is False and automation['intents'] == 0
+
+
+@pytest.mark.parametrize('clock,blocked', [({'offset_s': 3600, 'residual_s': 235.0, 'symbol': 'XAUUSD', 'measured_at': 'x'}, 'clock skew +235 s'),
+                                           (None, 'not calibrated'),
+                                           ({'offset_s': 3600, 'residual_s': 4.0, 'symbol': 'XAUUSD', 'measured_at': 'x'}, None)])
+def test_mt5_signals_are_blocked_while_the_clock_is_skewed_or_uncalibrated(app, monkeypatch, clock, blocked):
+    c, _ = app
+
+    def bars(self, symbol, interval):
+        data = _bars()
+        data.attrs['clock'] = clock
+        return data
+    monkeypatch.setattr(MT5Process, 'market_data', bars)
+    proposal = c.get('/api/v1/proposal?context=mt5&symbol=XAUUSD&interval=1Hour').json()
+    if blocked:
+        assert proposal['direction'] == 'WAIT' and proposal['validation_state'] == 'NO_TRADE' and blocked in proposal['reason']
+    else:
+        assert 'clock' not in proposal['reason']

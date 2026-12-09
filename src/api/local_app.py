@@ -28,7 +28,7 @@ from config.settings import AppSettings
 from src.backtesting.engine import BacktestEngine
 from src.backtesting.walk_forward import walk_forward_evaluate
 from src.broker.alpaca_client import AlpacaClient
-from src.broker.mt5_readonly import MT5ReadError
+from src.broker.mt5_readonly import MT5ReadError, clock_ok_for_signals, max_clock_skew_s
 from src.broker.mt5_process import MT5Process
 from src.trading.offline_executor import OfflineExecutor, OfflineExecutionError
 from src.data import indicators
@@ -537,6 +537,12 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
             try:
                 from src.strategy.service import evaluate_proposal
                 data = frame(context, symbol, interval)
+                if context == 'mt5' and not clock_ok_for_signals(data.attrs.get('clock')):
+                    clock = data.attrs.get('clock')
+                    fallback['reason'] = ('MT5 server clock not calibrated: signals blocked.' if not clock else
+                                          f"MT5 clock skew {clock['residual_s']:+g} s exceeds {max_clock_skew_s():g} s after server-time "
+                                          'correction: signals blocked until the PC clock is synchronised.')
+                    return fallback
                 quote = paper.get_latest_quote(symbol) if context == 'paper' and paper else None
                 result = evaluate_proposal(settings=paper.settings if context == 'paper' and paper else settings, bars=data, quote=quote, source=data.attrs['source'], as_of=pd.Timestamp.now(tz='UTC'), symbol=symbol, interval=interval, risk_snapshot=None, context=context)
                 return {**fallback, **result, 'api_version': '1', 'context': context, 'symbol': symbol, 'interval': interval}

@@ -196,6 +196,7 @@ def native_worker(connection):
         initialize=lambda **kwargs: True, shutdown=lambda: None,
         terminal_info=lambda: SimpleNamespace(connected=True), account_info=account_info,
         positions_get=lambda: (), orders_get=lambda: (), symbol_info_tick=tick,
+        symbol_select=lambda symbol, enable: True, symbols_get=lambda: (SimpleNamespace(name='ok', visible=True),),
         order_send=forbidden, order_check=forbidden)
     mt5_readonly.sys = SimpleNamespace(platform='win32')
     mt5_readonly.importlib = SimpleNamespace(import_module=lambda name: sdk)

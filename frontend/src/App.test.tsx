@@ -776,7 +776,7 @@ describe("MetaTrader 5 in sola lettura", () => {
     expect(screen.getByText("Broker Ltd")).toBeInTheDocument();
     expect(screen.getByText("Demo (verificato dal terminale)")).toBeInTheDocument();
     expect(screen.queryByText(/10\.000,00/)).not.toBeInTheDocument();
-    expect(fetcher.mock.calls.some(([url]) => String(url).includes("/market?context=mt5") && String(url).includes("symbol=EURUSD"))).toBe(true);
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes("/market?context=mt5") && String(url).includes("symbol=XAUUSD"))).toBe(true);
   });
   it("aggiorna il saldo MT5 a ogni nuova snapshot", async () => {
     withRoutes({"/state": mt5State(1000)});
@@ -814,9 +814,9 @@ describe("MetaTrader 5 in sola lettura", () => {
     expect(screen.queryByText(/10\.000/)).not.toBeInTheDocument();
   });
   it("tick live assente: le candele restano e il motivo è visibile", async () => {
-    withRoutes({"/market?context=mt5": {api_version: "1", context: "mt5", symbol: "EURUSD", interval: "1Day", status: "ready",
+    withRoutes({"/market?context=mt5": {api_version: "1", context: "mt5", symbol: "XAUUSD", interval: "1Day", status: "ready",
       reason: "Historical bars available; live quote unavailable: Terminal quote is stale (+7200 s vs UTC).",
-      source: "MetaTrader 5 terminal", as_of: "2026-11-30T09:00:00+00:00", quote: null, metadata: {price_digits: 5}, indicators: [],
+      source: "MetaTrader 5 terminal", as_of: "2026-11-30T09:00:00+00:00", quote: null, metadata: {price_digits: 5, clock: {offset_s: 3600, residual_s: 235, symbol: "XAUUSD", measured_at: "2026-12-04T10:00:00+00:00"}}, indicators: [],
       bars: [{time: 1764460800, open: 1.08341, high: 1.0836, low: 1.0833, close: 1.08345, volume: 10},
         {time: 1764547200, open: 1.08345, high: 1.08361, low: 1.0834, close: 1.08347, volume: 12}]}});
     render(<App />);
@@ -825,6 +825,7 @@ describe("MetaTrader 5 in sola lettura", () => {
     await waitFor(() => expect(screen.getByText(/live quote unavailable/)).toBeInTheDocument());
     expect(screen.getAllByText(/1,08347/).length).toBeGreaterThan(0);
     expect(screen.getByText(/^Bid N\/D/)).toBeInTheDocument();
+    expect(screen.getByText(/Ora server MT5: UTC\+1 .*scarto orologio PC \+235 s/)).toBeInTheDocument();
   });
 });
 
