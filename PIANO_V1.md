@@ -23,7 +23,7 @@ Legenda: FATTO = fatto e provato su Mac o in CI · PARZIALE · NON FATTO · DA P
 | D3 Segnali BUY/SELL/NEUTRAL con SL/TP | PARZIALE | proposte SMA/EMA con livelli; con MT5 la proposta resta `NO_TRADE` (manca lo snapshot di rischio MT5) |
 | D4 Backtest (costi, SL/TP, drawdown, buy and hold, walk-forward) | FATTO | `src/backtesting/engine.py`, walk-forward SMA |
 | D5 Costi per simbolo (spread, lotto minimo, valore punto, volatilità) | NON FATTO | ATR c'è; spread, lotto e valore punto non ancora letti da MT5 |
-| E Limiti di rischio 1% / 3% / 3% da file, lotto minimo | NON FATTO | oggi: rischio 0,5% e perdita giornaliera 5% nel codice, nessun controllo del lotto minimo |
+| E Limiti di rischio 1% / 3% / 3% da file, lotto minimo | PARZIALE | `config/risk_limits.json` + `src/risk/mt5_lot.py` (rifiuta e spiega quando il lotto minimo supera il limite; `tests/test_mt5_lot.py`). Da collegare: lettura di lotto minimo/tick value da MT5, rischio aperto e perdita del giorno, proposta e schermata |
 | F1 Sicurezza backend (127.0.0.1, sessione, Host/Origin, CSP Tauri) | FATTO | `test_local_service.py`, `tauri.conf.json` |
 | F2 Limiti di frequenza | NON FATTO | — |
 | F3 Elenco librerie (scopo, versione, licenza) | PARZIALE | `THIRD_PARTY_NOTICES.md` ha versione e licenza, manca lo scopo |
