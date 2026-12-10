@@ -82,7 +82,7 @@ Produce `collaudo\diagnostica_mt5.json`. Contiene:
 | 5 conto | `currency/server present` | allega l'output |
 | 6 quotazione | `digits 5` (3 per le coppie JPY) | se c'è "… s vs UTC" vedi passo 8 |
 | 7 candele | `200 bars` (e un numero > 0 per ogni timeframe in `bars_per_timeframe`) | "Symbol … is not available": usa il nome esatto del broker |
-| 8 orari | `server UTC+1 h measured from live XAUUSD ticks; PC clock skew` entro ±60 s | skew oltre 60 s: sincronizza l'ora di Windows (Impostazioni → Ora e lingua → Sincronizza ora) e ripeti; "not calibrated": mercato chiuso, riprova in orario di mercato |
+| 8 orari | `server UTC+2 h measured from live XAUUSD ticks; PC clock skew` entro ±60 s (TenTrade, 10/12: UTC+2, skew 0) | skew oltre 60 s: sincronizza l'ora di Windows (Impostazioni → Ora e lingua → Sincronizza ora) e ripeti; "not calibrated": mercato chiuso, riprova in orario di mercato |
 | 9 chiusura | `service exit 0` | allega l'output |
 
 In fondo: `MT5 API CHECK: PASS`. La riga `MT5 MARKET READ` dice se le candele sono state accettate.
@@ -135,7 +135,7 @@ Un campo che il terminale non fornisce deve essere `N/D`, mai `0`. Non deve comp
    PASS per intervallo. Sotto il grafico deve comparire "Ora server MT5: UTC+… · scarto orologio PC … s".
 2. Intervallo 1 ora: confronta l'**ultima candela chiusa** con MT5 (grafico H1, finestra Dati con Ctrl+D):
    Open/High/Low/Close uguali. L'orario dell'app (UTC) deve essere quello di MT5 meno l'offset del server
-   (es. candela MT5 delle 14:00 con server UTC+1 = 13:00 UTC nell'app).
+   (es. candela MT5 delle 14:00 con server UTC+2 = 12:00 UTC nell'app).
 3. Bid/Ask sopra il grafico: uguali a Market Watch, oppure `N/D` con il motivo, e le candele restano visibili.
 4. Attiva SMA10, BB20, RSI14, Stoch %K, MACD, ATR14: ognuno nel suo pannello; nelle prime barre la linea
    manca (N/D), poi compare.

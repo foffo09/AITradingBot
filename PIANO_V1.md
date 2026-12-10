@@ -4,20 +4,31 @@ Branch `agents/claude-v1-review-20261124`, PR #11 (draft). Scadenza indicativa: 
 Aggiornato a ogni fase. Lo stato dettagliato per criterio è in `docs/V1_RELEASE_REPORT.md`; il collaudo
 Windows in `WINDOWS_V1_ACCEPTANCE_TEST.md`.
 
-## Stato al 9 dicembre 2026
+## Stato al 10 dicembre 2026 — punti del prompt finale
 
-| Fase | Stato | Note |
+Legenda: FATTO = fatto e provato su Mac o in CI · PARZIALE · NON FATTO · DA PROVARE SU WINDOWS.
+
+| Punto | Stato | Prova |
 |---|---|---|
-| 0 Analisi | FATTA | vedi sotto |
-| 1 Dati MT5 (tempo, tick, candele) | FATTA su Mac; **attende la diagnostica Windows** | calibrazione dell'ora del server, `docs/MT5_TIME.md` |
-| 2 Test e CI | FATTA | job `security` (gitleaks, pip-audit, npm audit), Dependabot |
-| 3 Login e avvio con un clic | DA FARE | aggancio automatico già presente su "Verifica"; mancano avvio automatico, login manuale con keyring |
-| 4 Schermata unica | DA FARE | oggi l'app ha più pagine; Tailwind/shadcn/TanStack non ancora valutati |
-| 5 Sicurezza | IN GRAN PARTE FATTA | loopback, cookie di sessione, Host/Origin, CSP Tauri esistono; mancano limiti di frequenza e test dedicati |
-| 6 Dati, indicatori, strategie, backtest | IN GRAN PARTE FATTA | mancano: costi per strumento (spread, lotto minimo, valore punto), confronto incrociato con librerie |
-| 7 Rischio e filtro eventi | PARZIALE | risk manager esiste; mancano i limiti 1%/3%/3% da file, il lotto minimo per simbolo, il semaforo eventi |
-| 8 Preparazione V2 | DA FARE | solo progetto, nulla di attivo |
-| 9 Collaudo, merge, pulizia | BLOCCATA | serve il collaudo Windows del proprietario e il suo via libera |
+| A1 Ora del server MT5 | FATTO · confermato su Windows il 10/12 | +7200 s (UTC+2), residuo 0, 9/9 PASS su `ec80b59` |
+| A2 W1 e MN1 | FATTO su Mac · DA PROVARE SU WINDOWS | limite proprio per lo storico (30 s); `test_slow_first_history_download_gets_its_own_deadline_but_quotes_do_not` |
+| A3 Riconnessione dopo timeout, diagnostica su tutti i timeframe | FATTO su Mac · DA PROVARE SU WINDOWS | `needs_reconnect`, ciclo su 9 timeframe isolati |
+| A4 Messaggi distinti | FATTO | fasi `platform`/`import`/`terminal_not_running`/`initialize`/`terminal_info`/`account`; codici MT5 −6, −10001…−10005 con il passo da fare; mercato chiuso o feed fermo; storico e dati non validi |
+| A5 Ora legale nello storico | PARZIALE | non correggibile senza le regole del fuso del broker; segnalato sotto il grafico e in `docs/MT5_TIME.md` |
+| B1 Avvio con un clic e aggancio automatico | PARZIALE | launcher e app desktop avviano il backend; l'aggancio a MT5 richiede ancora "Verifica MetaTrader 5" |
+| B2 Login manuale solo Demo, keyring facoltativo | NON FATTO | — |
+| C Schermata unica | PARZIALE | React/FastAPI/Tauri senza Streamlit; oggi più pagine, non una schermata unica con pannelli a scomparsa |
+| D1 Indicatori (SMA 10, BB 20, RSI 14, Stoch %K, MACD, ATR 14) | FATTO | `tests/test_indicators.py` |
+| D2 Strategie configurabili (SMA, RSI, MACD, Bollinger, Breakout) | FATTO nel backtest | `tests/test_indicator_strategies.py`; solo SMA/EMA generano proposte |
+| D3 Segnali BUY/SELL/NEUTRAL con SL/TP | PARZIALE | proposte SMA/EMA con livelli; con MT5 la proposta resta `NO_TRADE` (manca lo snapshot di rischio MT5) |
+| D4 Backtest (costi, SL/TP, drawdown, buy and hold, walk-forward) | FATTO | `src/backtesting/engine.py`, walk-forward SMA |
+| D5 Costi per simbolo (spread, lotto minimo, valore punto, volatilità) | NON FATTO | ATR c'è; spread, lotto e valore punto non ancora letti da MT5 |
+| E Limiti di rischio 1% / 3% / 3% da file, lotto minimo | NON FATTO | oggi: rischio 0,5% e perdita giornaliera 5% nel codice, nessun controllo del lotto minimo |
+| F1 Sicurezza backend (127.0.0.1, sessione, Host/Origin, CSP Tauri) | FATTO | `test_local_service.py`, `tauri.conf.json` |
+| F2 Limiti di frequenza | NON FATTO | — |
+| F3 Elenco librerie (scopo, versione, licenza) | PARZIALE | `THIRD_PARTY_NOTICES.md` ha versione e licenza, manca lo scopo |
+| G Semaforo eventi, progetto V2 | NON FATTO | previsti dopo A–F |
+| Collaudo Windows finale | DA PROVARE SU WINDOWS | — |
 
 ## Fase 0 — analisi (9/12)
 - **Architettura:**
@@ -36,10 +47,9 @@ Windows in `WINDOWS_V1_ACCEPTANCE_TEST.md`.
 - **Notion:** non collegato a questa sessione; l'Agent Operating Guide non è stata letta.
 
 ## Fase 1 — dati MT5
-**Ipotesi verificata con i dati del proprietario** (4/12: +3835 s, quotazioni e candele rifiutate).
-- MT5 scrive l'ora del server come epoch.
-- I 3600 s sono l'offset del server, cioè UTC+1.
-- I 235 s rimasti sono da attribuire all'orologio del PC o alla latenza: la diagnostica `w32tm` lo dirà.
+**Verificato sul Windows del proprietario il 10/12** (TenTrade-Server): MT5 scrive l'ora del server come epoch.
+L'offset misurato è +7200 s (UTC+2), il residuo è 0 e il PC è allineato all'ora di rete. L'ipotesi del 4/12
+("UTC+1 più 235 s") **non è confermata**: quel +3835 s era uno scarto grezzo letto su un tick non fresco.
 
 **Cosa fa ora il codice:**
 - misura l'offset da tick che avanzano, lo arrotonda al quarto d'ora e lo rimisura a ogni lettura (ora legale
@@ -55,11 +65,10 @@ Windows in `WINDOWS_V1_ACCEPTANCE_TEST.md`.
 - l'API Python non espone gli orari delle sessioni di trading, quindi "mercato chiuso" e "feed fermo" non sono
   distinguibili.
 
-**Serve dal proprietario:** `scripts/windows/diagnostica_mt5.ps1 -Symbol XAUUSD` in orario di mercato, poi
-`collaudo\diagnostica_mt5.json` restituito a Claude.
+**Serve dal proprietario:** ripetere la diagnostica sul nuovo commit per confermare W1 e MN1.
 
 ## Prossimi passi (in ordine)
-1. Analizzare la diagnostica Windows e correggere quello che mostra.
+1. Confermare W1 e MN1 sul Windows del proprietario.
 2. Fase 7, rischio:
    - limiti 1% / 3% / 3% da file di configurazione;
    - lotto minimo e valore del punto per simbolo, letti da MT5;

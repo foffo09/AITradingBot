@@ -67,7 +67,7 @@ Windows. Procedura unica di collaudo: [`WINDOWS_V1_ACCEPTANCE_TEST.md`](../WINDO
 | 11 | Demo e Simulazione separati | PASS | test parametrizzati; `test_demo_virtual_capital_never_appears_in_the_mt5_context` | macOS ARM, CI | `92c5073` | — |
 | 12 | Test automatici | PASS (Mac, CI) | pytest 973/2 saltati, Vitest 92, tsc, ESLint, build, Ruff, cargo test 4 | macOS ARM; CI Windows/macOS | `9766d6d` (CI verde); nuovo SHA nell'issue #9 | §4 su Windows |
 | 13 | Test Windows dell'utente | NOT VERIFIED | — | — | — | intera procedura |
-| 14 | Nessun errore bloccante nascosto | NOT VERIFIED: causa trovata dai dati del proprietario (server UTC+1, +3835 s) e corretta con la calibrazione dai tick (`docs/MT5_TIME.md`); serve la diagnostica Windows | `test_owner_case_server_utc_plus_1_and_pc_clock_235_s_behind`, `test_mt5_signals_are_blocked_while_the_clock_is_skewed_or_uncalibrated` | macOS ARM | nuovo SHA nell'issue #9 | residuo 235 s: orologio PC da verificare con `w32tm` |
+| 14 | Nessun errore bloccante nascosto | PARZIALE: ora del server verificata su Windows il 10/12 (UTC+2, residuo 0, 9/9 PASS); W1/MN1 oltre 5 s alla prima lettura dello storico, corretto con un limite dedicato | `test_owner_case_utc_plus_2_synchronised_pc…`, `test_slow_first_history_download_gets_its_own_deadline…` | Windows (proprietario) e macOS ARM | `ec80b59` (Windows), nuovo SHA nell'issue #9 | W1/MN1 da riprovare su Windows; ora legale nello storico (limite dichiarato) |
 | 15 | Ordini e automazione disabilitati | PASS | nessuna chiamata d'ordine nel codice; `test_connecting_and_reading_mt5_leaves_automation_stopped…` | macOS ARM, CI | `92c5073` | — |
 
 ### Stato delle strategie

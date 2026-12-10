@@ -1,5 +1,13 @@
 # Registro del lavoro
 
+## 10 dicembre — Claude: collaudo Windows del proprietario, W1/MN1, messaggi MT5
+
+Collaudo su `ec80b59` (TenTrade-Server, Demo USD, MT5 5.0.0.6380): 9/9 PASS, offset +7200 s (UTC+2), residuo
+0, PC allineato all'ora di rete, 200 candele da M1 a D1. L'ipotesi del 4/12 (UTC+1 più 235 s) non è
+confermata: documenti corretti. W1 e MN1 andavano oltre 5 s (5,27 s) alla prima lettura dello storico: le
+letture dello storico hanno un limite proprio di 30 s. La diagnostica riconnette e prova tutti i 9 timeframe.
+Codici di errore MT5 tradotti nel passo da fare. Limite dell'ora legale nello storico segnalato nell'app.
+
 ## 9 dicembre — Claude: ora del server MT5 calibrata dai tick, XAUUSD, sicurezza CI
 
 Dal collaudo del proprietario (4/12: +3835 s, quotazioni e candele rifiutate): l'offset del server si misura

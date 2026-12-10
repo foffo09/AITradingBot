@@ -23,9 +23,15 @@ UTC+1 sembra "3600 s nel futuro".
 4. Senza nessun tick che avanza (mercato chiuso, feed fermo) l'offset **non è calibrato**. In quel caso
    quotazioni e candele restano N/D con il motivo: niente valori di riserva e niente offset predefinito.
 
-Esempio reale (Windows del proprietario, 4/12/2026): scarto +3835 s → offset UTC+1 (3600 s), residuo +235 s.
-I 235 s non si correggono a mano: indicano un orologio del PC indietro di circa 4 minuti (da verificare con
-`w32tm`, vedi `scripts/windows/diagnostica_mt5.ps1`).
+Dati reali dal Windows del proprietario:
+- **4/12, prima della correzione:** scarto grezzo di circa +3835 s, misurato su un tick non necessariamente fresco.
+  L'ipotesi "UTC+1 più 235 s di orologio" **non è stata confermata**.
+- **10/12, su `ec80b59`, server TenTrade-Server, MT5 5.0.0.6380:**
+  - offset misurato da tick vivi: **+7200 s (UTC+2)**;
+  - residuo **0 s**; PC allineato all'ora di rete (`w32tm`);
+  - quotazione fresca (0,2 s); 9/9 passi PASS; 200 candele da M1 a D1.
+
+  W1 e MN1 andavano oltre il limite di 5 s alla prima lettura dello storico: corretto, vedi sotto.
 
 ## Regole che ne seguono
 | Caso | Quotazione | Candele | Segnali |
@@ -37,12 +43,20 @@ I 235 s non si correggono a mano: indicano un orologio del PC indietro di circa 
 | Simbolo assente sul server | errore con il nome del simbolo | errore | bloccati |
 
 La soglia è `MT5_MAX_CLOCK_SKEW_SECONDS` (predefinita 60 s, valida tra 1 e 450). Sotto il grafico l'app
-mostra "Ora server MT5: UTC+1 … scarto orologio PC +235 s".
+mostra, per esempio, "Ora server MT5: UTC+2 … scarto orologio PC +0 s".
+
+## Prima lettura di W1 e MN1
+La prima richiesta di candele settimanali o mensili obbliga il terminale a scaricare quello storico dal server
+del broker: sul PC del proprietario ha richiesto 5,27 s. Le letture dello storico hanno ora un limite proprio
+(30 s, `_HISTORY_SECONDS` in `src/broker/mt5_process.py`). Quotazioni, conto e posizioni restano a 5 s.
+Se una lettura va comunque oltre il limite, il worker viene chiuso e il messaggio chiede di riconnettere.
+La diagnostica riconnette da sola e prova comunque tutti i 9 timeframe.
 
 ## Limiti noti
 - **Ora legale nello storico.** Un solo offset vale per tutto lo storico letto. Le candele precedenti a un cambio
   d'ora del server risultano spostate di un'ora. Per correggerle servono le regole del fuso del broker, che MT5
-  non espone tramite l'API Python.
+  non espone tramite l'API Python: ricavarle da un'ipotesi (per esempio "ora legale europea") sarebbe un offset
+  inventato. Per questo il limite è **segnalato nell'app**, sotto il grafico, e qui.
 - **Mercato chiuso o feed fermo.** L'API Python non espone gli orari delle sessioni di trading. L'app distingue
   "nessun tick recente" da "dati non validi", ma non può dire se il mercato è chiuso per orario o se il feed è
   fermo. Il messaggio indica entrambe le possibilità.
