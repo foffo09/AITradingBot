@@ -142,6 +142,30 @@ def stalled_worker(connection):
     time.sleep(60)
 
 
+def slow_history_worker(connection):
+    ready(connection)
+    connection.recv()
+    connection.send(('ok', None))
+    while True:
+        operation, args = connection.recv()
+        time.sleep(1.0)  # like the terminal fetching W1/MN1 history from the trade server
+        connection.send(('ok', f'{operation} done'))
+
+
+def test_slow_first_history_download_gets_its_own_deadline_but_quotes_do_not(module, monkeypatch):
+    monkeypatch.setattr(module, '_worker', slow_history_worker)
+    monkeypatch.setattr(module, '_HISTORY_SECONDS', 3.0)
+    reader = module.MT5Process(timeout=5)
+    reader.connect()
+    reader.timeout = .5
+    try:
+        assert reader.market_data('XAUUSD', '1Month') == 'market_data done'
+        with pytest.raises(module.MT5ReadError, match='did not answer in time during latest_quote'):
+            reader.latest_quote('XAUUSD')
+    finally:
+        reader.close()
+
+
 def test_deadline_also_bounds_blocked_parent_send(module, monkeypatch):
     monkeypatch.setattr(module, '_worker', stalled_worker)
     reader = module.MT5Process(timeout=5)

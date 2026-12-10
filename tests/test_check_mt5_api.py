@@ -47,3 +47,10 @@ def test_timestamp_step_reports_the_measured_server_clock_and_blocks_a_skewed_pc
     assert 'synchronise Windows time' in skewed['8 timestamps'][1]
     closed = {name: (passed, detail) for name, passed, detail in steps(connected_report(clock=None, quote_timestamp=None, quote_age_s=None))}
     assert not closed['8 timestamps'][0] and 'not calibrated' in closed['8 timestamps'][1]
+
+
+def test_a_timed_out_timeframe_asks_for_a_reconnect_and_others_still_run():
+    from scripts.check_mt5_api import TIMEFRAMES, needs_reconnect
+    assert len(TIMEFRAMES) == 9 and TIMEFRAMES[-2:] == ('1Week', '1Month')
+    assert needs_reconnect({'reason': 'Terminal worker did not answer in time during market_data; reconnect explicitly.'})
+    assert not needs_reconnect({'bars': [1, 2]}) and not needs_reconnect({'reason': None})

@@ -30,6 +30,9 @@ _CLEANUP_SECONDS = .25
 _STARTUP_SECONDS = 30.0
 # initialize() may legitimately use its whole timeout, then terminal_info() and account_info() follow.
 _CONNECT_SECONDS = INITIALIZE_TIMEOUT_MS / 1000 + 5.0
+# The first W1/MN1 read makes the terminal fetch that history from the trade server: measured 5.27 s on the
+# owner's PC (10 Dec), past the 5 s request deadline. History reads get their own bound; quotes keep 5 s.
+_HISTORY_SECONDS = 30.0
 _LOG = logging.getLogger('aitradingbot.mt5')
 
 
@@ -278,7 +281,7 @@ class MT5Process:
         return self._request('latest_quote', symbol)
 
     def market_data(self, symbol, interval):
-        return self._request('market_data', symbol, interval)
+        return self._request('market_data', symbol, interval, seconds=max(self.timeout, _HISTORY_SECONDS))
 
     def _shutdown_worker(self):
         """Best-effort 'close' to a live worker (MT5 shutdown), then reap it; never records a failure."""

@@ -68,7 +68,8 @@ function serverClock(clock: unknown): string {
   const c = clock as RecordData;
   if (typeof c.offset_s !== "number" || typeof c.residual_s !== "number") return "";
   const hours = c.offset_s / 3600;
-  return ` Ora server MT5: UTC${hours >= 0 ? "+" : ""}${number(hours)} (misurata dai tick, convertita in UTC) · scarto orologio PC ${c.residual_s >= 0 ? "+" : ""}${number(c.residual_s)} s.`;
+  return ` Ora server MT5: UTC${hours >= 0 ? "+" : ""}${number(hours)} (misurata dai tick, convertita in UTC) · scarto orologio PC ${c.residual_s >= 0 ? "+" : ""}${number(c.residual_s)} s.`
+    + " Le candele precedenti a un cambio d'ora legale del server possono risultare spostate di un'ora.";
 }
 function ErrorNote({ children }: { children: ReactNode }) {
   return (

@@ -34,6 +34,14 @@ SAFE_ACCOUNT_FIELDS = ('currency', 'server', 'source', 'updated_at')
 _PHASES = ('platform', 'import', 'terminal_not_running', 'initialize', 'terminal_info', 'account', 'connected')
 
 
+TIMEFRAMES = ('1Min', '5Min', '15Min', '30Min', '1Hour', '4Hour', '1Day', '1Week', '1Month')
+
+
+def needs_reconnect(answer):
+    """The service closes a worker that missed its deadline; the next timeframe needs a fresh connection."""
+    return 'reconnect explicitly' in str(answer.get('reason') or '')
+
+
 def server_offset(reason):
     """Diagnostic only: the tick gap the service measured, and the nearest quarter-hour UTC offset it suggests.
 
@@ -147,9 +155,16 @@ def main(argv=None):
             report['clock'] = (market.get('quote') or {}).get('clock') or (market.get('metadata') or {}).get('clock')
             report['raw_server_gap'] = server_offset(market.get('reason'))
             report['bars_per_timeframe'] = {}
-            for interval in ('1Min', '5Min', '15Min', '30Min', '1Hour', '4Hour', '1Day', '1Week', '1Month'):
-                answer = call(f'/api/v1/market?context=mt5&interval={interval}&symbol={escape(args.symbol)}')
-                report['bars_per_timeframe'][interval] = len(answer.get('bars') or []) or answer.get('reason')
+            for interval in TIMEFRAMES:
+                started_tf = time.monotonic()
+                try:
+                    answer = call(f'/api/v1/market?context=mt5&interval={interval}&symbol={escape(args.symbol)}')
+                except Exception as error:  # one failing timeframe must not hide the others
+                    answer = {'reason': f'request failed ({type(error).__name__})'}
+                result = len(answer.get('bars') or []) or answer.get('reason')
+                report['bars_per_timeframe'][interval] = {'result': result, 'seconds': round(time.monotonic() - started_tf, 2)}
+                if needs_reconnect(answer):
+                    report['bars_per_timeframe'][interval]['reconnected'] = call('/api/v1/connections/mt5', 'POST')['connection']['status']
     finally:
         try:
             service.stdin.write('shutdown\n')

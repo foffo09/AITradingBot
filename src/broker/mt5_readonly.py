@@ -24,6 +24,21 @@ _CLOCK_SYMBOLS_MAX = 30
 QUOTE_MAX_AGE_S = 120
 
 
+# What the user should do for the documented MetaTrader5 last_error() codes (docs: python_metatrader5 'last_error').
+_HINTS = {
+    -6: 'login or password not accepted by the terminal: sign in again to the Demo account in MetaTrader 5',
+    -10003: 'terminal not found or failed to start: check that MetaTrader 5 is installed and opens normally',
+    -10004: 'no connection to the terminal: open MetaTrader 5 and wait until it shows the account',
+    -10005: 'terminal did not answer in time: close dialogs in MetaTrader 5 and retry',
+    -10001: 'terminal connection broken: restart MetaTrader 5 and retry',
+    -10002: 'terminal connection broken: restart MetaTrader 5 and retry',
+}
+
+
+def hint(mt5_error):
+    return _HINTS.get(mt5_error[0]) if isinstance(mt5_error, (list, tuple)) and mt5_error else None
+
+
 def estimate_clock(server_epoch_s, utc_now_s):
     """Offset of the server clock from a *live* tick: nearest quarter hour; the rest is clock skew/latency."""
     gap = server_epoch_s - utc_now_s
@@ -186,7 +201,8 @@ class MT5ReadOnly:
                 error = _last_error(module)
                 module.shutdown()
                 detail = f' (MT5 {error[0]}: {error[1]})' if error else ''
-                return outcome('unavailable', phase, f'Terminal initialization failed{detail}.', error)
+                advice = hint(error)
+                return outcome('unavailable', phase, f'Terminal initialization failed{detail}' + (f' — {advice}.' if advice else '.'), error)
             self._module = module
             phase = 'terminal_info'
             info = module.terminal_info()

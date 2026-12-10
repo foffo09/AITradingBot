@@ -125,8 +125,8 @@ def _server_bars(state, hours_ago=1):
     return state.rows['time'][0] - state.server_offset_s
 
 
-def test_owner_case_server_utc_plus_1_and_pc_clock_235_s_behind(terminal):
-    """Owner's Windows run (4 Dec): terminal ~3835 s ahead of UTC. Offset UTC+1 is applied, 235 s stays visible."""
+def test_server_utc_plus_1_with_pc_clock_235_s_behind_keeps_the_skew_visible(terminal):
+    """Hypothetical skewed PC (the 4 Dec +3835 s reading was not confirmed): UTC+1 applied, 235 s stays visible."""
     reader, state = terminal
     state.server_offset_s, state.pc_skew_s = 3600, 235
     reader.connect()
@@ -141,7 +141,8 @@ def test_owner_case_server_utc_plus_1_and_pc_clock_235_s_behind(terminal):
     assert not mt5_readonly.clock_ok_for_signals(data.attrs['clock']), 'skew above 60 s blocks signals'
 
 
-def test_synchronised_pc_clock_allows_signals_and_threshold_is_configurable(terminal, monkeypatch):
+def test_owner_case_utc_plus_2_synchronised_pc_allows_signals_and_threshold_is_configurable(terminal, monkeypatch):
+    """Owner's Windows run (10 Dec, TenTrade-Server): +7200 s, residual 0, PC in sync with network time."""
     reader, state = terminal
     state.server_offset_s = 7200
     reader.connect()
@@ -402,3 +403,15 @@ def test_usd_account_gets_eur_rate_only_from_a_fresh_broker_eurusd_tick(terminal
     state.live = False
     state.tick.time_msc -= 10 * 60 * 1000
     assert reader.snapshot()['account']['eur_conversion'] is None, 'stale rate -> N/D, never a guess'
+
+
+@pytest.mark.parametrize('code,words', [(-6, 'sign in again'), (-10003, 'installed'), (-10004, 'open MetaTrader 5'), (-10005, 'did not answer')])
+def test_initialize_failures_name_the_cause_and_the_next_step(terminal, code, words):
+    reader, state = terminal
+    reader._module = None
+    module = mt5_readonly.importlib.import_module('MetaTrader5')
+    module.initialize = lambda **kwargs: False
+    module.last_error = lambda: (code, 'native text')
+    outcome = reader.connect()
+    assert outcome['phase'] == 'initialize' and f'MT5 {code}' in outcome['reason'] and words in outcome['reason']
+    assert mt5_readonly.hint([1, 'ok']) is None
