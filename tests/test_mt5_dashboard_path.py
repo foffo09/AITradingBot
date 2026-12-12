@@ -116,3 +116,37 @@ def test_mt5_signals_are_blocked_while_the_clock_is_skewed_or_uncalibrated(app, 
         assert proposal['direction'] == 'WAIT' and proposal['validation_state'] == 'NO_TRADE' and blocked in proposal['reason']
     else:
         assert 'clock' not in proposal['reason']
+
+
+def _inputs(equity=99.81, **extra):
+    return {'equity': equity, 'currency': 'USD', 'open_risk': 0.0, 'unprotected_positions': [], 'loss_today': 0.0,
+            'clock': {'offset_s': 7200, 'residual_s': 0.0, 'symbol': 'XAUUSD', 'measured_at': 'x'},
+            'spec': {'volume_min': 0.01, 'volume_step': 0.01, 'volume_max': 100., 'trade_tick_size': 0.01,
+                     'trade_tick_value': 1., 'point': 0.01, 'spread_points': 25.}, **extra}
+
+
+def _gold_bars(self, symbol, interval):
+    import numpy as np
+    close = 2000 + np.cumsum(np.full(40, 0.5))
+    data = pd.DataFrame({'timestamp': pd.date_range(end=pd.Timestamp.now(tz='UTC').floor('h'), periods=40, freq='h'),
+                         'open': close - 1, 'high': close + 2, 'low': close - 2, 'close': close, 'volume': 10.})
+    data.attrs.update(clock=_inputs()['clock'])
+    return data  # true range 4 every bar -> ATR14 4 -> stop 6
+
+
+@pytest.mark.parametrize('inputs,ok,words', [
+    (_inputs(), False, 'Minimum lot 0.01 with this stop risks 6.00 USD (6.0% of 99.81 USD)'),
+    (_inputs(equity=10_000), True, '0.16 lots risk 96.00 USD'),
+    (_inputs(unprotected_positions=['XAUUSD']), False, 'without stop loss'),
+    (_inputs(clock={'offset_s': 7200, 'residual_s': 240.0, 'symbol': 'XAUUSD', 'measured_at': 'x'}), False, 'clock'),
+    (_inputs(loss_today=None), False, 'N/D'),
+])
+def test_mt5_risk_endpoint_applies_the_owner_limits_and_explains(app, monkeypatch, inputs, ok, words):
+    c, _ = app
+    monkeypatch.setattr(MT5Process, 'market_data', _gold_bars)
+    monkeypatch.setattr(MT5Process, 'risk_inputs', lambda self, symbol: inputs)
+    body = c.get('/api/v1/risk/mt5?symbol=XAUUSD&interval=1Hour').json()
+    assert body['ok'] is ok and words in body['reason'], body['reason']
+    assert body['limits'] == {'per_trade': 0.01, 'total_open': 0.03, 'daily_loss': 0.03}
+    assert body['inputs']['stop_distance'] == pytest.approx(6.0)
+    assert c.get('/api/v1/state?context=mt5').json()['automation']['state'] == 'STOPPED'

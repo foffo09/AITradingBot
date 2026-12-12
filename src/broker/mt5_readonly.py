@@ -278,6 +278,50 @@ class MT5ReadOnly:
         # rate = units of account currency per 1 EUR (mid); EUR value = amount / rate.
         return {'rate': quote['price'], 'pair': pair, 'source': quote['source'], 'timestamp': quote['timestamp']}
 
+    def risk_inputs(self, symbol):
+        """Broker-declared inputs for the lot check (read-only): contract spec, open risk, today's loss."""
+        try:
+            terminal = self._terminal()
+            self._select(terminal, symbol)
+            specs = {}
+
+            def spec_of(name):
+                if name not in specs:
+                    info = terminal.symbol_info(name)
+                    if info is None:
+                        raise MT5ReadError(f'Contract specification for {name} unavailable.')
+                    specs[name] = {key: _number(getattr(info, key)) for key in
+                                   ('volume_min', 'volume_step', 'volume_max', 'trade_tick_size', 'trade_tick_value', 'point')}
+                    specs[name]['spread_points'] = _number(getattr(info, 'spread', None))
+                return specs[name]
+
+            account = terminal.account_info()
+            _demo_account(terminal, account)
+            open_risk, unprotected = 0.0, []
+            for position in terminal.positions_get() or ():
+                stop = _number(position.sl) if position.sl else 0.0
+                if stop <= 0:  # stop loss is mandatory: without one the total risk cannot be known
+                    unprotected.append(str(position.symbol))
+                    continue
+                spec = spec_of(position.symbol)
+                open_risk += abs(_number(position.price_open) - stop) / spec['trade_tick_size'] * spec['trade_tick_value'] * _number(position.volume)
+            loss_today = None
+            clock = self._clock
+            if clock is not None:
+                # Deals are stamped in server time: today's UTC midnight expressed on the server clock.
+                now = time.time()
+                start = int(now - now % 86400) + clock['offset_s']
+                deals = terminal.history_deals_get(start, int(now) + clock['offset_s'] + 60)
+                if deals is not None:
+                    realised = sum(_number(getattr(deal, key, 0.0) or 0.0) for deal in deals for key in ('profit', 'commission', 'swap', 'fee'))
+                    loss_today = max(0.0, -(realised + _number(account.profit)))
+            return {'equity': _number(account.equity), 'currency': account.currency, 'spec': spec_of(symbol),
+                    'open_risk': round(open_risk, 2), 'unprotected_positions': unprotected, 'loss_today': loss_today, 'clock': clock}
+        except MT5ReadError:
+            raise
+        except Exception:
+            raise MT5ReadError('Risk inputs unavailable from the terminal.') from None
+
     def latest_quote(self, symbol):
         import pandas as pd
         try:

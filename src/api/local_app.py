@@ -33,6 +33,8 @@ from src.broker.mt5_process import MT5Process
 from src.trading.offline_executor import OfflineExecutor, OfflineExecutionError
 from src.data import indicators
 from src.strategy.indicator_strategies import STRATEGIES
+from src.strategy.levels import LevelConfig
+from src.risk.mt5_lot import load_limits, lot_check
 from src.data.instruments import INSTRUMENTS, MT5_SYMBOLS
 from src.data.market_data import generate_demo_prices
 from src.simulation.ledger import SimulationLedger, IdempotencyConflictError
@@ -45,7 +47,7 @@ from src.api.schemas import (
     ShutdownResponse, StateResponse, InstrumentsResponse, MarketResponse,
     TradeResponse, BacktestResponse, ProposalResponse, Preferences, PreferencesResponse,
     WalkForwardResponse, SystemResponse, WatchlistBody, WatchlistResponse, PendingTradeResponse,
-    Mt5DiagnosticsResponse,
+    Mt5DiagnosticsResponse, RiskCheckResponse,
 )
 Positive = Annotated[float, Field(gt=0, le=1e12, strict=True, allow_inf_nan=False)]
 COOKIE = 'aitradingbot_session'
@@ -643,6 +645,32 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
             except Exception:
                 return {**state('paper'), 'connection': {'status': 'unavailable', 'reason': 'Paper connection failed; no account values are published.'}}
             return state('paper')
+
+    @app.get('/api/v1/risk/mt5', response_model=RiskCheckResponse)
+    def mt5_risk(symbol: str = 'XAUUSD', interval: Interval = '1Hour'):
+        """Would the owner's limits allow even the minimum lot, with a stop at 1.5 x ATR14? Read-only, no order."""
+        _symbol(symbol, 'mt5')
+        limits = load_limits()
+        result = {'api_version': '1', 'context': 'mt5', 'symbol': symbol, 'interval': interval, 'ok': False, 'lots': None,
+                  'limits': {'per_trade': limits.per_trade, 'total_open': limits.total_open, 'daily_loss': limits.daily_loss}, 'inputs': {}}
+        with context_lock('mt5'):
+            try:
+                data = mt5.market_data(symbol, interval)
+                inputs = mt5.risk_inputs(symbol)
+            except MT5ReadError as exc:
+                return {**result, 'reason': f'Risk check not possible: {exc}'}
+        atr = indicators.atr(data['high'], data['low'], data['close'], LevelConfig().atr_period).iloc[-1]
+        stop = float(atr) * LevelConfig().atr_multiple if pd.notna(atr) else None
+        result['inputs'] = {'equity': inputs['equity'], 'currency': inputs['currency'], 'stop_distance': stop,
+                            'open_risk': inputs['open_risk'], 'loss_today': inputs['loss_today'], **inputs['spec']}
+        if not clock_ok_for_signals(inputs.get('clock')):
+            return {**result, 'reason': 'MT5 server clock not calibrated or PC clock skewed: no proposal can be sized.'}
+        if inputs['unprotected_positions']:
+            return {**result, 'reason': 'Open position without stop loss (' + ', '.join(inputs['unprotected_positions'])
+                                        + '): total risk cannot be known, new proposals are blocked.'}
+        check = lot_check(equity=inputs['equity'], currency=inputs['currency'], stop_distance=stop, spec=inputs['spec'],
+                          open_risk=inputs['open_risk'], loss_today=inputs['loss_today'], limits=limits)
+        return {**result, 'ok': check['ok'], 'lots': check['lots'], 'reason': check['reason']}
 
     @app.get('/api/v1/diagnostics/mt5', response_model=Mt5DiagnosticsResponse)
     def mt5_diagnostics():

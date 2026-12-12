@@ -367,7 +367,8 @@ def test_reader_and_worker_expose_no_write_operation():
     for module in (mt5_readonly, mt5_process):
         source = Path(module.__file__).read_text(encoding='utf-8')
         assert not [name for name in forbidden if name in source], module.__name__
-    assert mt5_process._OPERATIONS == {'connect', 'snapshot', 'latest_quote', 'market_data', 'close'}
+    # risk_inputs reads symbol specs, positions, account and today's deals: read-only like the others.
+    assert mt5_process._OPERATIONS == {'connect', 'snapshot', 'latest_quote', 'market_data', 'risk_inputs', 'close'}
 
 
 @pytest.mark.parametrize('interval,constant', [('30Min', 'TIMEFRAME_M30'), ('4Hour', 'TIMEFRAME_H4'),
@@ -415,3 +416,36 @@ def test_initialize_failures_name_the_cause_and_the_next_step(terminal, code, wo
     outcome = reader.connect()
     assert outcome['phase'] == 'initialize' and f'MT5 {code}' in outcome['reason'] and words in outcome['reason']
     assert mt5_readonly.hint([1, 'ok']) is None
+
+
+def _gold(state):
+    state.symbol = SimpleNamespace(digits=2, volume_min=0.01, volume_step=0.01, volume_max=100., trade_tick_size=0.01,
+                                   trade_tick_value=1., point=0.01, spread=25)
+
+
+def test_risk_inputs_are_read_from_the_broker_and_open_risk_needs_a_stop(terminal):
+    from collections import namedtuple
+    reader, state = terminal
+    _gold(state)
+    state.account.profit = -1.5
+    Position = namedtuple('Position', 'symbol volume price_open sl profit')
+    state.positions = (Position('XAUUSD', 0.01, 2000., 1994., -1.5), Position('XAUUSD', 0.02, 2001., 0., 0.))
+    Deal = namedtuple('Deal', 'profit commission swap fee')
+    calls = []
+    reader._module.history_deals_get = lambda start, end: calls.append((start, end)) or (Deal(-2., -0.1, 0., 0.),)
+    inputs = reader.risk_inputs('XAUUSD')
+    assert inputs['spec']['volume_min'] == 0.01 and inputs['spec']['trade_tick_value'] == 1 and inputs['spec']['spread_points'] == 25
+    assert inputs['open_risk'] == 6.0, '0.01 lot x 6.00 / 0.01 x 1 USD'
+    assert inputs['unprotected_positions'] == ['XAUUSD'], 'position without stop loss is reported, not guessed'
+    assert inputs['loss_today'] == pytest.approx(3.6), 'realised -2.10 plus floating -1.50'
+    start, end = calls[0]
+    assert start % 900 == 0 and end > start, 'server-clock day boundary from the measured offset'
+
+
+def test_risk_inputs_without_a_calibrated_clock_leave_todays_loss_unknown(terminal):
+    reader, state = terminal
+    _gold(state)
+    state.account.profit = 0.
+    reader._clock = None
+    reader._module.history_deals_get = lambda start, end: pytest.fail('no day boundary without a calibrated clock')
+    assert reader.risk_inputs('XAUUSD')['loss_today'] is None

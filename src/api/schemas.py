@@ -320,6 +320,18 @@ class Mt5WorkerInfo(Output):
     startup_ms: int | None = None
 
 
+class RiskCheckResponse(Versioned):
+    """Analytical lot check for MT5; never an order or an order size sent anywhere."""
+    context: Literal['mt5']
+    symbol: str
+    interval: Interval
+    ok: bool
+    lots: float | None
+    reason: str
+    limits: Record
+    inputs: Record
+
+
 class Mt5DiagnosticsResponse(Versioned):
     state: Literal['connected', 'disconnected', 'unavailable', 'unsupported']
     reason: str

@@ -24,7 +24,7 @@ import uuid
 from src.broker.mt5_readonly import INITIALIZE_TIMEOUT_MS, MT5ReadError, MT5ReadOnly
 
 _SUPPORTED = sys.platform == 'win32'
-_OPERATIONS = {'connect', 'snapshot', 'latest_quote', 'market_data', 'close'}
+_OPERATIONS = {'connect', 'snapshot', 'latest_quote', 'market_data', 'risk_inputs', 'close'}
 _CLEANUP_SECONDS = .25
 # Cold interpreter + __mp_main__ re-import + package import, measured separately from MT5 itself.
 _STARTUP_SECONDS = 30.0
@@ -33,6 +33,9 @@ _CONNECT_SECONDS = INITIALIZE_TIMEOUT_MS / 1000 + 5.0
 # The first W1/MN1 read makes the terminal fetch that history from the trade server: measured 5.27 s on the
 # owner's PC (10 Dec), past the 5 s request deadline. History reads get their own bound; quotes keep 5 s.
 _HISTORY_SECONDS = 30.0
+# A first download can still exceed that (owner, 10 Dec: 30.25 s). The terminal keeps downloading on its own,
+# so the app reconnects, reports "loading" and lets the next reads retry, at most this many times.
+_HISTORY_RETRIES = 3
 _LOG = logging.getLogger('aitradingbot.mt5')
 
 
@@ -89,6 +92,7 @@ class MT5Process:
         self._status = 'disconnected'
         self._reason = 'Explicit terminal connection required.'
         self._worker_info = None
+        self._history_attempts = {}
         self._diagnostics = {'state': 'disconnected', 'phase': None, 'error_type': None, 'mt5_error': None,
                              'elapsed_ms': None, 'request_id': None, 'worker': None, 'at': None}
 
@@ -198,7 +202,9 @@ class MT5Process:
         finally:
             self._lock.release()
 
-    def connect(self):
+    def connect(self, *, reset_history=True):
+        if reset_history:  # an explicit "Verifica MetaTrader 5" re-arms the automatic history retries
+            self._history_attempts = {}
         self.close()
         self._diagnostics['request_id'] = uuid.uuid4().hex[:12]
         if not _SUPPORTED:
@@ -280,8 +286,27 @@ class MT5Process:
     def latest_quote(self, symbol):
         return self._request('latest_quote', symbol)
 
+    def risk_inputs(self, symbol):
+        return self._request('risk_inputs', symbol)
+
     def market_data(self, symbol, interval):
-        return self._request('market_data', symbol, interval, seconds=max(self.timeout, _HISTORY_SECONDS))
+        key = (symbol, interval)
+        attempts = self._history_attempts.get(key, 0)
+        if attempts >= _HISTORY_RETRIES:
+            raise MT5ReadError(f'History for {symbol} {interval} is still not available after {_HISTORY_RETRIES} automatic attempts: '
+                               'open that chart in MetaTrader 5 and wait for it to load, then press "Verifica MetaTrader 5".')
+        try:
+            data = self._request('market_data', symbol, interval, seconds=max(self.timeout, _HISTORY_SECONDS))
+        except MT5ReadError:
+            if self._diagnostics.get('phase') != 'market_data' or self._diagnostics.get('error_type') != 'timeout':
+                raise
+            self._history_attempts[key] = attempts + 1
+            self.connect(reset_history=False)  # the timed-out worker was closed; reconnecting is read-only
+            raise MT5ReadError(f'History download in progress: the terminal is fetching {symbol} {interval} from the broker '
+                               f'(attempt {attempts + 1}/{_HISTORY_RETRIES}); it is retried automatically, no candles are invented.',
+                               status='loading') from None
+        self._history_attempts.pop(key, None)
+        return data
 
     def _shutdown_worker(self):
         """Best-effort 'close' to a live worker (MT5 shutdown), then reap it; never records a failure."""

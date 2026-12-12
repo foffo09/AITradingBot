@@ -129,15 +129,15 @@ function numeric(value: unknown): number {
 }
 export async function request(
   path: string,
-  options: RequestInit = {},
+  { timeoutMs = 12000, ...options }: RequestInit & { timeoutMs?: number } = {},
 ): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(`/api/v1${path}`, {
       ...options,
       signal: options.signal
-        ? AbortSignal.any([options.signal, AbortSignal.timeout(12000)])
-        : AbortSignal.timeout(12000),
+        ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs),
       credentials: "include",
       headers: {
         "X-Local-Request": "1",
@@ -146,11 +146,11 @@ export async function request(
       },
     });
   } catch (error) {
-    // Only the caller's own cancellation is rethrown; WebKit reports the 12s timeout as AbortError too.
+    // Only the caller's own cancellation is rethrown; WebKit reports the timeout as AbortError too.
     if (options.signal?.aborted) throw error;
     if (error instanceof DOMException && (error.name === "AbortError" || error.name === "TimeoutError"))
       throw new ApiError(
-        "Il servizio locale non ha risposto entro 12 secondi. Nuovo tentativo al prossimo aggiornamento.",
+        `Il servizio locale non ha risposto entro ${timeoutMs / 1000} secondi. Nuovo tentativo al prossimo aggiornamento.`,
       );
     throw new ApiError(
       "Servizio locale non raggiungibile. Verifica che il backend sia avviato.",
@@ -416,7 +416,8 @@ export const api = {
     signal?: AbortSignal,
   ) => {
     const market = parseMarket(
-      await request(`/market?${query(c, symbol, interval)}`, { signal }),
+      // A first MT5 history download may use the backend's 30 s history deadline.
+      await request(`/market?${query(c, symbol, interval)}`, { signal, timeoutMs: 45000 }),
     );
     if (
       market.context !== c ||
@@ -505,6 +506,11 @@ export const api = {
     })),
   system: async (signal?: AbortSignal) => parseSystem(await request("/system", { signal })),
   mt5Diagnostics: async (signal?: AbortSignal) => parseMt5Diagnostics(await request("/diagnostics/mt5", { signal })),
+  mt5Risk: async (symbol: string, interval: string) => {
+    const d = version(await request(`/risk/mt5?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`, { timeoutMs: 45000 }));
+    if (typeof d.ok !== "boolean" || typeof d.reason !== "string" || d.symbol !== symbol) invalid();
+    return {ok: d.ok === true, lots: d.lots === null ? null : numeric(d.lots), reason: string(d.reason), limits: object(d.limits), inputs: object(d.inputs)};
+  },
   watchlist: async (signal?: AbortSignal) => parseWatchlist(await request("/watchlist", { signal })),
   saveWatchlist: async (symbols: string[]) =>
     parseWatchlist(await request("/watchlist", { method: "POST", body: JSON.stringify({ symbols }) })),

@@ -166,6 +166,39 @@ def test_slow_first_history_download_gets_its_own_deadline_but_quotes_do_not(mod
         reader.close()
 
 
+def hanging_history_worker(connection):
+    ready(connection)
+    while True:
+        operation, args = connection.recv()
+        if operation == 'market_data':
+            time.sleep(60)  # first history download longer than the deadline
+        connection.send(('ok', None if operation == 'connect' else 'done'))
+
+
+def test_history_download_timeout_reports_loading_reconnects_and_retries_a_limited_number_of_times(module, monkeypatch):
+    monkeypatch.setattr(module, '_worker', hanging_history_worker)
+    monkeypatch.setattr(module, '_HISTORY_SECONDS', .3)
+    reader = module.MT5Process(timeout=5)
+    reader.connect()
+    reader.timeout = .2
+    try:
+        for attempt in (1, 2, 3):
+            with pytest.raises(module.MT5ReadError, match=f'History download in progress.*attempt {attempt}/3') as loading:
+                reader.market_data('XAUUSD', '1Month')
+            assert loading.value.status == 'loading'
+            assert reader._process is not None and reader._process.is_alive(), 'reconnected automatically'
+        started = time.monotonic()
+        with pytest.raises(module.MT5ReadError, match='still not available after 3 automatic attempts') as stopped:
+            reader.market_data('XAUUSD', '1Month')
+        assert stopped.value.status == 'unavailable' and time.monotonic() - started < .1, 'no further hidden waits'
+        assert reader.latest_quote('XAUUSD') == 'done', 'other reads keep working'
+        reader.connect()
+        with pytest.raises(module.MT5ReadError, match='attempt 1/3'):
+            reader.market_data('XAUUSD', '1Month')  # explicit reconnect re-arms the retries
+    finally:
+        reader.close()
+
+
 def test_deadline_also_bounds_blocked_parent_send(module, monkeypatch):
     monkeypatch.setattr(module, '_worker', stalled_worker)
     reader = module.MT5Process(timeout=5)

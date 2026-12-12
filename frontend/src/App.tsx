@@ -663,7 +663,37 @@ function Connections({ onChanged, onConnected }: { onChanged: () => void; onConn
     </>
   );
 }
-function Mt5Account({ state }: { state: State | null }) {
+function Mt5Risk({ symbol, interval }: { symbol: string; interval: string }) {
+  const [risk, setRisk] = useState<Awaited<ReturnType<typeof api.mt5Risk>> | null>(null),
+    [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  async function check() {
+    setBusy(true); setError(""); setRisk(null);
+    try { setRisk(await api.mt5Risk(symbol, interval)); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  }
+  const pct = (value: unknown) => typeof value === "number" ? `${number(value * 100)}%` : "N/D";
+  const currency = typeof risk?.inputs.currency === "string" ? risk.inputs.currency : "";
+  return (
+    <div className="risk-check">
+      <p className="notice">
+        Limiti dal file <code>config/risk_limits.json</code>: {pct(risk?.limits.per_trade ?? 0.01)} per operazione,
+        {" "}{pct(risk?.limits.total_open ?? 0.03)} sulle posizioni aperte, {pct(risk?.limits.daily_loss ?? 0.03)} di perdita giornaliera.
+        Stop loss obbligatorio (1,5 × ATR14). È un calcolo, non un ordine.
+      </p>
+      <button className="secondary" onClick={() => void check()} disabled={busy}>
+        {busy ? "Verifica in corso…" : `Verifica rischio ${symbol}`}
+      </button>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {risk && (
+        <p role="status" className={`notice ${risk.ok ? "" : "error"}`}>
+          {risk.ok ? `Lotto massimo consentito: ${number(risk.lots)}. ` : "Proposta non dimensionabile. "}
+          {risk.reason} Stop: {number(risk.inputs.stop_distance)} · lotto minimo {number(risk.inputs.volume_min)} ·
+          {" "}rischio aperto {number(risk.inputs.open_risk)} {currency} · perdita oggi {number(risk.inputs.loss_today)} {currency}
+        </p>
+      )}
+    </div>
+  );
+}
+function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: string; interval: string }) {
   const account = state?.account;
   const connected = state?.connection.status === "connected";
   const currency = typeof account?.currency === "string" ? account.currency : undefined;
@@ -703,6 +733,7 @@ function Mt5Account({ state }: { state: State | null }) {
           caption={connected ? `${state?.orders.length ?? 0} ordini pendenti` : "N/D: lettura non riuscita"} />
       </div>
       <p className="notice">Valuta del conto: {currency ?? "N/D"} · aggiornato {instant(account?.updated_at)} · nessun ordine può essere inviato.</p>
+      {connected && <Mt5Risk symbol={symbol} interval={interval} />}
     </section>
   );
 }
@@ -1321,6 +1352,12 @@ export default function App() {
         <span>Fonte quota: {text(market?.quote?.source)}</span>
       </div>
       {errors.market && <ErrorNote>{errors.market}</ErrorNote>}
+      {market?.status === "loading" && (
+        <p className="notice" role="status">
+          Scaricamento dello storico in corso dal server del broker: nuovo tentativo automatico al prossimo aggiornamento.
+          Nessuna candela viene inventata nel frattempo.
+        </p>
+      )}
       {market?.reason && <p className="notice">{market.reason}</p>}
       <MarketChart
         bars={market?.bars ?? []}
@@ -1453,7 +1490,7 @@ export default function App() {
                   </button>
                 </div>
               )}
-              {context === "mt5" ? <Mt5Account state={state} /> : (<>
+              {context === "mt5" ? <Mt5Account state={state} symbol={symbol} interval={interval} /> : (<>
               <div className="metrics">
                 <Metric
                   label="Equity"
@@ -1539,7 +1576,7 @@ export default function App() {
           )}
           {page === "Portafoglio" && (
             <>
-              {context === "mt5" ? <Mt5Account state={state} /> : (
+              {context === "mt5" ? <Mt5Account state={state} symbol={symbol} interval={interval} /> : (
               <div className="metrics">
                 <Metric
                   label="Equity"

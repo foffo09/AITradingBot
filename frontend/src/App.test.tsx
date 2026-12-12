@@ -805,6 +805,27 @@ describe("MetaTrader 5 in sola lettura", () => {
     await waitFor(() => expect(balance()).toContain("Controvalore EUR: N/D"));
     expect(balance()).toContain("1.080,10 USD");
   });
+  it("storico MT5 in scaricamento: messaggio dedicato, nessuna candela inventata", async () => {
+    withRoutes({"/market?context=mt5": {api_version: "1", context: "mt5", symbol: "XAUUSD", interval: "1Day", status: "loading",
+      reason: "History download in progress: the terminal is fetching XAUUSD 1Week from the broker (attempt 1/3).",
+      source: null, as_of: null, quote: null, metadata: {}, indicators: [], bars: []}});
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    await userEvent.click(screen.getByRole("button", { name: "Mercati" }));
+    expect(await screen.findByText(/Scaricamento dello storico in corso/)).toBeInTheDocument();
+    expect(screen.getByText(/attempt 1\/3/)).toBeInTheDocument();
+  });
+  it("verifica rischio MT5 su richiesta: rifiuta il lotto minimo e spiega perché", async () => {
+    withRoutes({"/state": mt5State(99.81), "/risk/mt5": {api_version: "1", context: "mt5", symbol: "XAUUSD", interval: "1Day", ok: false, lots: null,
+      reason: "Minimum lot 0.01 with this stop risks 6.00 USD (6.0% of 99.81 USD), above the allowed 1.00 USD: refused, the size is not forced.",
+      limits: {per_trade: 0.01, total_open: 0.03, daily_loss: 0.03},
+      inputs: {equity: 99.81, currency: "USD", stop_distance: 6, open_risk: 0, loss_today: 0, volume_min: 0.01}}});
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    await userEvent.click(await screen.findByRole("button", { name: "Verifica rischio XAUUSD" }));
+    expect(await screen.findByText(/Proposta non dimensionabile\. Minimum lot 0\.01/)).toBeInTheDocument();
+    expect(screen.getByText(/1% per operazione/)).toBeInTheDocument();
+  });
   it("conto MT5 non leggibile: N/D, mai il capitale virtuale", async () => {
     withRoutes({"/state?context=demo": demoState, "/state?context=mt5": {...mt5State(0, null), connection: {status: "unavailable", reason: "Worker timed out."}}});
     render(<App />);
