@@ -70,3 +70,17 @@ def test_installer_ships_third_party_notices_and_the_metaquotes_license(monkeypa
     assert command[command.index('--copy-metadata') + 1] == 'MetaTrader5'
     monkeypatch.setattr(module, 'native_target', lambda: 'aarch64-apple-darwin')
     assert '--copy-metadata' not in module.build_command(Path('/tmp/backend-output'))
+
+
+def test_sidecar_does_not_ship_orjson_and_the_v1_app_never_imports_it():
+    """orjson (unfixed PYSEC-2026-4403..4406) only arrives with legacy ccxt; the V1 app must not reach it."""
+    root = Path(__file__).parents[1]
+    spec = importlib.util.spec_from_file_location('backend_build', root / 'scripts' / 'build_backend.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    command = module.build_command(Path('/tmp/backend-output'))
+    excluded = {command[index + 1] for index, item in enumerate(command[:-1]) if item == '--exclude-module'}
+    assert 'orjson' in excluded
+    for path in list((root / 'src').rglob('*.py')) + [root / 'packaging' / 'backend' / 'entrypoint.py']:
+        text = path.read_text(encoding='utf-8')
+        assert 'orjson' not in text and 'ccxt' not in text and 'from providers' not in text, path

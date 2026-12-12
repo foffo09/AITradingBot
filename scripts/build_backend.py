@@ -38,6 +38,9 @@ def build_command(output: Path) -> list[str]:
             '--exclude-module', 'torch', '--exclude-module', 'tensorflow',
             # Test framework reached only through pandas' optional test helpers; never used at runtime.
             '--exclude-module', 'pytest', '--exclude-module', '_pytest',
+            # orjson comes only with legacy ccxt (providers/); FastAPI uses it only if present. Kept out of the sidecar
+            # (PYSEC-2026-4403..4406, no fixed release on 12 Dec 2026).
+            '--exclude-module', 'orjson',
             # MIT requires MetaQuotes' notice in every copy: ship the wheel's own LICENSE.txt.
             *(['--copy-metadata', 'MetaTrader5'] if native_target() == 'x86_64-pc-windows-msvc' else []),
             str(ROOT / 'packaging/backend/entrypoint.py')]

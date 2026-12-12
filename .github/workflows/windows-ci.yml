@@ -325,7 +325,10 @@ jobs:
       - name: Python vulnerability audit (pip-audit 2.10.1)
         run: |
           python -m pip install pip-audit==2.10.1
-          python -m pip_audit -r requirements-dev.txt -r packaging/backend/requirements.txt --progress-spinner off
+          # orjson 3.13.0 (PYSEC-2026-4403..4406): no fixed release yet (12 Dec 2026). Reached only through legacy ccxt in
+          # providers/ and excluded from the sidecar build. Remove these ignores as soon as Dependabot offers a fixed orjson.
+          python -m pip_audit -r requirements-dev.txt -r packaging/backend/requirements.txt --progress-spinner off \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
