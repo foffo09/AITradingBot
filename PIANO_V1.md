@@ -11,7 +11,7 @@ Legenda: FATTO = fatto e provato su Mac o in CI · PARZIALE · NON FATTO · DA P
 | Punto | Stato | Prova |
 |---|---|---|
 | A1 Ora del server MT5 | FATTO · confermato su Windows il 10/12 | +7200 s (UTC+2), residuo 0, 9/9 PASS su `ec80b59` |
-| A2 W1 e MN1 | FATTO su Mac · DA PROVARE SU WINDOWS | limite proprio per lo storico (30 s); `test_slow_first_history_download_gets_its_own_deadline_but_quotes_do_not` |
+| A2 W1 e MN1 | FATTO · confermato su Windows l'11/12 (W1 0,61 s, MN1 0,03 s) | primo scaricamento oltre 30 s (30,25 s) gestito: stato "scaricamento storico in corso", riconnessione automatica, al massimo 3 tentativi, nessuna candela inventata (`test_history_download_timeout_reports_loading…`) |
 | A3 Riconnessione dopo timeout, diagnostica su tutti i timeframe | FATTO su Mac · DA PROVARE SU WINDOWS | `needs_reconnect`, ciclo su 9 timeframe isolati |
 | A4 Messaggi distinti | FATTO | fasi `platform`/`import`/`terminal_not_running`/`initialize`/`terminal_info`/`account`; codici MT5 −6, −10001…−10005 con il passo da fare; mercato chiuso o feed fermo; storico e dati non validi |
 | A5 Ora legale nello storico | PARZIALE | non correggibile senza le regole del fuso del broker; segnalato sotto il grafico e in `docs/MT5_TIME.md` |
@@ -23,7 +23,7 @@ Legenda: FATTO = fatto e provato su Mac o in CI · PARZIALE · NON FATTO · DA P
 | D3 Segnali BUY/SELL/NEUTRAL con SL/TP | PARZIALE | proposte SMA/EMA con livelli; con MT5 la proposta resta `NO_TRADE` (manca lo snapshot di rischio MT5) |
 | D4 Backtest (costi, SL/TP, drawdown, buy and hold, walk-forward) | FATTO | `src/backtesting/engine.py`, walk-forward SMA |
 | D5 Costi per simbolo (spread, lotto minimo, valore punto, volatilità) | NON FATTO | ATR c'è; spread, lotto e valore punto non ancora letti da MT5 |
-| E Limiti di rischio 1% / 3% / 3% da file, lotto minimo | PARZIALE | `config/risk_limits.json` + `src/risk/mt5_lot.py` (rifiuta e spiega quando il lotto minimo supera il limite; `tests/test_mt5_lot.py`). Da collegare: lettura di lotto minimo/tick value da MT5, rischio aperto e perdita del giorno, proposta e schermata |
+| E Limiti di rischio 1% / 3% / 3% da file, lotto minimo | FATTO su Mac · DA PROVARE SU WINDOWS | `config/risk_limits.json`, `src/risk/mt5_lot.py`; lotto minimo e valore del tick letti da MT5, rischio aperto solo con stop loss, perdita del giorno; `GET /api/v1/risk/mt5` e pulsante "Verifica rischio" nel riquadro Conto MT5 |
 | F1 Sicurezza backend (127.0.0.1, sessione, Host/Origin, CSP Tauri) | FATTO | `test_local_service.py`, `tauri.conf.json` |
 | F2 Limiti di frequenza | NON FATTO | — |
 | F3 Elenco librerie (scopo, versione, licenza) | PARZIALE | `THIRD_PARTY_NOTICES.md` ha versione e licenza, manca lo scopo |

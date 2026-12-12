@@ -49,8 +49,11 @@ mostra, per esempio, "Ora server MT5: UTC+2 … scarto orologio PC +0 s".
 La prima richiesta di candele settimanali o mensili obbliga il terminale a scaricare quello storico dal server
 del broker: sul PC del proprietario ha richiesto 5,27 s. Le letture dello storico hanno ora un limite proprio
 (30 s, `_HISTORY_SECONDS` in `src/broker/mt5_process.py`). Quotazioni, conto e posizioni restano a 5 s.
-Se una lettura va comunque oltre il limite, il worker viene chiuso e il messaggio chiede di riconnettere.
-La diagnostica riconnette da sola e prova comunque tutti i 9 timeframe.
+Se una lettura va comunque oltre il limite (11/12: 30,25 s al primo scaricamento), il terminale continua a
+scaricare da solo. L'app riconnette il worker, mostra "scaricamento dello storico in corso" e riprova alle
+letture successive, al massimo 3 volte per simbolo e timeframe. Dopo 3 tentativi si ferma e chiede di aprire quel
+grafico in MT5 e poi premere "Verifica MetaTrader 5". Nessuna candela viene inventata.
+La diagnostica prova comunque tutti i 9 timeframe.
 
 ## Limiti noti
 - **Ora legale nello storico.** Un solo offset vale per tutto lo storico letto. Le candele precedenti a un cambio

@@ -1,5 +1,14 @@
 # Registro del lavoro
 
+## 11-12 dicembre — Claude: storico in scaricamento, controllo del rischio MT5
+
+Collaudo del proprietario su `7b7da8e`: 9/9 PASS, 200 candele su tutti i 9 timeframe, UTC+2, residuo -0,1 s.
+Un tentativo precedente era andato oltre 30 s al primo scaricamento dello storico. Ora quel caso diventa
+"scaricamento in corso" con riconnessione automatica e al massimo 3 tentativi. Rischio: lotto minimo, valore del
+tick, rischio aperto (solo posizioni con stop loss) e perdita del giorno letti da MT5; endpoint
+`/api/v1/risk/mt5` e pulsante "Verifica rischio". pytest 1009/2. Vitest localmente instabile per il carico
+della macchina (timeout di 5 s su test diversi a ogni giro); verifica affidata alla CI.
+
 ## 10 dicembre — Claude: collaudo Windows del proprietario, W1/MN1, messaggi MT5
 
 Collaudo su `ec80b59` (TenTrade-Server, Demo USD, MT5 5.0.0.6380): 9/9 PASS, offset +7200 s (UTC+2), residuo
