@@ -43,6 +43,7 @@ from src.strategy.moving_average import MovingAverageStrategy
 from src.strategy.trend import EMACrossoverStrategy
 from src.strategy.engine import SignalProposal
 
+from src.api import rate_limit
 from src.api.schemas import (
     Context, LocalContext, Interval, ErrorResponse, HealthResponse, IdentityResponse,
     ShutdownResponse, StateResponse, InstrumentsResponse, MarketResponse,
@@ -198,6 +199,8 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None,
         responses={code: {'model': ErrorResponse} for code in (401, 403, 409, 422, 503)})
 
+    limits = rate_limit.limiters()
+
     @app.middleware('http')
     async def local_boundary(request: Request, call_next):
         if request.headers.get('host') != host:
@@ -206,6 +209,10 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
         if supplied_origin is not None and supplied_origin != origin:
             return JSONResponse({'detail': 'Invalid local Origin.'}, 403)
         path = request.url.path
+        limiter = rate_limit.match(limits, path)
+        wait = limiter.allow() if limiter else 0
+        if wait:
+            return JSONResponse({'detail': 'Too many requests; retry shortly.'}, 429, headers={'Retry-After': str(wait)})
         if path.startswith('/api/'):
             bootstrap = path == '/api/v1/session'
             if bootstrap and supplied_origin is None and not (

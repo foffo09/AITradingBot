@@ -75,9 +75,40 @@ WINDOWS_NOTE = ("Inventario della piattaforma di build. Il sidecar Windows x64 i
                 + '\n'.join('> ' + line if line else '>' for line in MT5_LICENSE.splitlines()))
 
 
+# What each component is used for in the V1 app (F3). Unlisted = indirect dependency of the group's main library.
+PURPOSE = {
+    'lightweight-charts': 'grafico a candele e indicatori', 'fancy-canvas': 'disegno del grafico (dipendenza di lightweight-charts)',
+    'react': 'interfaccia', 'react-dom': 'interfaccia nel browser/WebView', 'scheduler': 'aggiornamenti di React (dipendenza)',
+    'fastapi': 'API locale su 127.0.0.1', 'uvicorn': 'server HTTP locale', 'starlette': 'base di FastAPI',
+    'pydantic': 'validazione di richieste e risposte', 'pydantic_core': 'motore di pydantic',
+    'anyio': 'I/O asincrono di FastAPI', 'sniffio': 'dipendenza di anyio', 'h11': 'protocollo HTTP di uvicorn',
+    'click': 'riga di comando di uvicorn', 'uvloop': 'ciclo eventi di uvicorn (macOS)', 'websockets': 'dipendenza di uvicorn e alpaca-py',
+    'annotated-doc': 'dipendenza di FastAPI', 'annotated-types': 'dipendenza di pydantic', 'typing-inspection': 'dipendenza di pydantic',
+    'typing_extensions': 'compatibilità dei tipi (dipendenza)', 'opentelemetry-api': 'dipendenza dichiarata da FastAPI; solo API, nessun esportatore configurato',
+    'pandas': 'candele, indicatori e backtest', 'numpy': 'calcolo numerico di pandas e indicatori',
+    'python-dateutil': 'date di pandas', 'pytz': 'fusi orari (dipendenza di pandas/alpaca-py)',
+    'alpaca-py': 'contesto Alpaca Paper, sola lettura', 'requests': 'HTTP verso Alpaca Paper', 'urllib3': 'dipendenza di requests',
+    'certifi': 'certificati TLS per le richieste HTTPS', 'charset-normalizer': 'dipendenza di requests', 'idna': 'nomi di dominio (dipendenza)',
+    'pandas_market_calendars': 'orari di borsa per le barre azionarie (Paper)', 'exchange_calendars': 'calendari di borsa (dipendenza)',
+    'korean_lunar_calendar': 'dipendenza di exchange_calendars', 'pyluach': 'dipendenza di exchange_calendars', 'toolz': 'dipendenza di exchange_calendars',
+    'portalocker': 'blocco dei file dei registri locali (una sola scrittura alla volta)', 'python-dotenv': 'lettura facoltativa del file .env di configurazione',
+    'cryptography': 'dipendenza indiretta (TLS e codice legacy); non usata direttamente dalla V1', 'cffi': 'dipendenza di cryptography',
+    'attrs': 'dipendenza indiretta; non usata direttamente dalla V1',
+    'beautifulsoup4': 'dipendenza del codice legacy (yfinance); non usata dalla V1', 'soupsieve': 'dipendenza di beautifulsoup4', 'lxml': 'dipendenza del codice legacy (yfinance); non usata dalla V1',
+    'rich': 'dipendenza indiretta (testo in console); non usata dalla V1', 'markdown-it-py': 'dipendenza di rich', 'mdurl': 'dipendenza di markdown-it-py',
+    'Pygments': 'dipendenza di rich', 'tomli': 'dipendenza indiretta',
+    'MetaTrader5': 'lettura in sola lettura del terminale MT5 (Windows)',
+    'tauri': 'shell desktop', 'serde_json': 'JSON nella shell desktop',
+}
+DEFAULT_PURPOSE = {'Interfaccia (npm, produzione)': 'dipendenza dell\'interfaccia',
+                   'Servizio locale (Python, moduli inclusi dal sidecar)': 'dipendenza indiretta del servizio locale',
+                   'Shell desktop (Rust, piattaforma host)': 'dipendenza della shell desktop Tauri 2'}
+
+
 def table(title, rows):
-    lines = [f'## {title} ({len(rows)})', '', '| Componente | Versione | Licenza dichiarata |', '|---|---|---|']
-    lines += [f'| {name} | {version} | {license_} |' for name, version, license_ in rows]
+    lines = [f'## {title} ({len(rows)})', '', '| Componente | Versione | Licenza dichiarata | Scopo |', '|---|---|---|---|']
+    lines += [f'| {name} | {version} | {license_} | {PURPOSE.get(name, DEFAULT_PURPOSE.get(title, "dipendenza"))} |'
+              for name, version, license_ in rows]
     return '\n'.join(lines) + '\n'
 
 

@@ -26,8 +26,8 @@ Legenda: FATTO = fatto e provato su Mac o in CI · PARZIALE · NON FATTO · DA P
 | D5 Costi per simbolo (spread, lotto minimo, valore punto, volatilità) | FATTO su Mac · DA PROVARE SU WINDOWS | spread (prezzo e punti), lotto minimo e passo, valore di un punto per lotto, ATR14 letti da MT5 nello stesso pannello |
 | E Limiti di rischio 1% / 3% / 3% da file, lotto minimo | FATTO su Mac · DA PROVARE SU WINDOWS | `config/risk_limits.json`, `src/risk/mt5_lot.py`; lotto minimo e valore del tick letti da MT5, rischio aperto solo con stop loss, perdita del giorno; `GET /api/v1/risk/mt5` e pulsante "Verifica rischio" nel riquadro Conto MT5 |
 | F1 Sicurezza backend (127.0.0.1, sessione, Host/Origin, CSP Tauri) | FATTO | `test_local_service.py`, `tauri.conf.json` |
-| F2 Limiti di frequenza | NON FATTO | — |
-| F3 Elenco librerie (scopo, versione, licenza) | PARZIALE | `THIRD_PARTY_NOTICES.md` ha versione e licenza, manca lo scopo |
+| F2 Limiti di frequenza | FATTO | `src/api/rate_limit.py`: login MT5 5 tentativi ogni 5 minuti, connessioni 10/min, sessione 30/min, API 600/min, risposta 429 con Retry-After; `tests/test_security_local.py` (anche: ogni route API senza sessione → 401, Host estraneo → 403, Origin estraneo → 403, token e password mai nei log) |
+| F3 Elenco librerie (scopo, versione, licenza) | FATTO | `THIRD_PARTY_NOTICES.md` con colonna Scopo, generata da `scripts/third_party_notices.py`; licenze di `keyring` e dipendenze verificate dai wheel |
 | G Semaforo eventi, progetto V2 | NON FATTO | previsti dopo A–F |
 | Collaudo Windows finale | DA PROVARE SU WINDOWS | — |
 
