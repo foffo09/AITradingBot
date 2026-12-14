@@ -141,9 +141,12 @@ Piattaforme effettivamente provate: macOS (`.venv` Python 3.12.14, esecuzioni st
 ## Comandi supportati
 
 ```sh
-python -m compileall -q app.py config src tests
-python -m pytest -q tests/test_dashboard_validation.py tests/test_ui_presentation.py tests/test_paper_safety.py tests/test_paper_automation.py tests/test_test_isolation.py
+python -m compileall -q config src scripts tests
 python -m pytest -q
+npm run typecheck
+npm run lint
+npm test
+npm run build
 git diff --check
 ```
 

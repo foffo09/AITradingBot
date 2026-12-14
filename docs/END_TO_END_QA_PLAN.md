@@ -52,7 +52,7 @@ git rev-parse HEAD
 # Fermarsi se HEAD non coincide con lo SHA sopra o esistono modifiche non proprie.
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt -r packaging/backend/requirements.txt
-.\.venv\Scripts\python.exe -m compileall -q app.py config src tests
+.\.venv\Scripts\python.exe -m compileall -q config src scripts tests
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m pip check
 npm ci
@@ -525,7 +525,7 @@ Ogni caso include owner QA, referente contratto, piattaforma e SHA.
 
 ```sh
 python -m pytest -q
-python -m compileall -q app.py config src tests
+python -m compileall -q config src scripts tests
 python -m pip check
 git diff --check
 git status --short --branch
