@@ -76,6 +76,21 @@ def test_mt5_login_guessing_is_rate_limited(app, monkeypatch):
     assert c.get('/api/v1/state?context=demo').status_code == 200, 'other routes keep working'
 
 
+
+def test_cross_site_requests_cannot_use_up_the_rate_limit(app, monkeypatch):
+    """Review 14 Dec: an <img> from any web page (right Host, no Origin, no cookie) must not lock the owner out."""
+    monkeypatch.setattr(MT5Process, 'login', lambda self, *args: None)
+    attacker = TestClient(app, base_url=BASE)
+    for _ in range(20):
+        assert attacker.get('/api/v1/connections/mt5/login').status_code in {401, 405}
+    for _ in range(700):
+        attacker.get('/api/v1/health')
+    owner = TestClient(app, base_url=BASE)
+    owner.get('/api/v1/session', headers={'Origin': BASE})
+    body = {'login': 1, 'server': 'S', 'password': 'p'}
+    assert owner.post('/api/v1/connections/mt5/login', json=body, headers=ORIGIN).status_code == 200
+    assert owner.get('/api/v1/state?context=demo').status_code == 200
+
 def test_no_session_token_or_password_in_logs(tmp_path, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG)
     monkeypatch.setattr(MT5Process, 'login', lambda self, *args: logging.getLogger('aitradingbot.mt5').warning('login attempt done'))

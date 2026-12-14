@@ -623,7 +623,8 @@ function Mt5Login({ disabled, onResult }: { disabled: boolean; onResult: (state:
     <details className="collapsible">
       <summary>Accesso manuale (solo conto Demo)</summary>
       <form onSubmit={(event) => void submit(event)} className="login-form">
-        <p className="notice">Da usare solo se MetaTrader 5 è aperto senza un conto attivo. Un conto reale viene rifiutato.
+        <p className="notice">Da usare solo se MetaTrader 5 è aperto senza un conto attivo. Inserisci solo credenziali Demo: il tipo di conto si
+          conosce solo dopo l'accesso, quindi con un conto reale il terminale resta collegato a quel conto e l'app si rifiuta di leggerlo.
           La password va solo al terminale; se scegli "Ricorda", viene salvata nel portachiavi di sistema (Gestione credenziali di Windows), mai in file o log.</p>
         <label>Numero conto<input inputMode="numeric" pattern="[0-9]{1,19}" required value={login} onChange={(e) => setLogin(e.target.value)} /></label>
         <label>Server<input required maxLength={64} value={server} onChange={(e) => setServer(e.target.value)} placeholder="es. TenTrade-Server" /></label>

@@ -129,11 +129,15 @@ def _inputs(equity=99.81, **extra):
 
 def _gold_bars(self, symbol, interval):
     import numpy as np
-    close = 2000 + np.cumsum(np.full(40, 0.5))
-    data = pd.DataFrame({'timestamp': pd.date_range(end=pd.Timestamp.now(tz='UTC').floor('h'), periods=40, freq='h'),
+    close = np.full(50, 2000.0)  # flat range: the structure stop is not wider than 1.5 x ATR14
+    data = pd.DataFrame({'timestamp': pd.date_range(end=pd.Timestamp.now(tz='UTC').floor('h'), periods=50, freq='h'),
                          'open': close - 1, 'high': close + 2, 'low': close - 2, 'close': close, 'volume': 10.})
     data.attrs.update(clock=_inputs()['clock'])
     return data  # true range 4 every bar -> ATR14 4 -> stop 6
+
+
+def _live_quote(self, symbol):
+    return {'bid': 2000.0, 'ask': 2000.25, 'timestamp': pd.Timestamp.now(tz='UTC').isoformat(), 'source': 'tick'}
 
 
 @pytest.mark.parametrize('inputs,ok,words', [
@@ -149,6 +153,7 @@ def test_mt5_risk_endpoint_applies_the_owner_limits_and_explains(app, monkeypatc
     monkeypatch.setattr(local_app, 'traffic_light', lambda: {'level': 'OPERARE', 'reason': 'test', 'active': []})
     monkeypatch.setattr(MT5Process, 'market_data', _gold_bars)
     monkeypatch.setattr(MT5Process, 'risk_inputs', lambda self, symbol: inputs)
+    monkeypatch.setattr(MT5Process, 'latest_quote', _live_quote)
     body = c.get('/api/v1/risk/mt5?symbol=XAUUSD&interval=1Hour').json()
     assert body['ok'] is ok and words in body['reason'], body['reason']
     assert {k: v for k, v in body['limits'].items() if k != 'events_level'} == {'per_trade': 0.01, 'total_open': 0.03, 'daily_loss': 0.03}
@@ -229,3 +234,30 @@ def test_login_requires_the_local_session(login_app):
     c, calls, _ = login_app
     response = c.post('/api/v1/connections/mt5/login', json={'login': 1, 'server': 'S', 'password': 'p'})
     assert response.status_code in {401, 403} and calls == []
+
+
+def test_risk_check_needs_a_live_quote_and_sizes_on_the_widest_signal_stop(app, monkeypatch):
+    """Review 14 Dec: Friday data must not size a lot on Saturday; a structure stop wider than 1.5 x ATR is used."""
+    c, _ = app
+    from src.api import local_app
+    monkeypatch.setattr(local_app, 'traffic_light', lambda: {'level': 'OPERARE', 'reason': 'test', 'active': []})
+    monkeypatch.setattr(MT5Process, 'risk_inputs', lambda self, symbol: _inputs(equity=10_000))
+    monkeypatch.setattr(MT5Process, 'market_data', _gold_bars)
+    monkeypatch.setattr(MT5Process, 'latest_quote', lambda self, symbol: (_ for _ in ()).throw(MT5ReadError('Last tick is 90000 s old', status='stale')))
+    body = c.get('/api/v1/risk/mt5?symbol=XAUUSD&interval=1Hour').json()
+    assert body['ok'] is False and body['lots'] is None and 'No live quote' in body['reason']
+
+    def falling(self, symbol, interval):
+        data = _gold_bars(self, symbol, interval)
+        data.loc[data.index[-5], 'low'] = 1970.0  # one recent spike low: the BUY structure stop is much wider than 1.5 x ATR
+        return data
+    monkeypatch.setattr(MT5Process, 'market_data', falling)
+    # Price broke out above the range: a BUY signal would carry its stop below the spike low.
+    monkeypatch.setattr(MT5Process, 'latest_quote', lambda self, symbol: {**_live_quote(self, symbol), 'bid': 2009.75, 'ask': 2010.0})
+    body = c.get('/api/v1/risk/mt5?symbol=XAUUSD&interval=1Hour').json()
+    from src.data import indicators
+    closed = falling(None, 'XAUUSD', '1Hour').iloc[:-1]
+    atr_stop = 1.5 * indicators.atr(closed['high'], closed['low'], closed['close'], 14).iloc[-1]
+    from src.strategy.levels import plan_levels
+    buy_stop = plan_levels(closed, 'BUY', 2010.0, 0.25)['stop_distance']
+    assert buy_stop > atr_stop + 10 and body['inputs']['stop_distance'] == pytest.approx(buy_stop)

@@ -133,3 +133,24 @@ def test_event_traffic_light_reaches_signals_and_risk(client, monkeypatch, level
     else:
         assert signals['status'] == 'ready' and 'PRUDENZA' in signals['reason']
         assert risk['limits']['per_trade'] == pytest.approx(0.005) and 'halved' in risk['reason']
+
+
+def test_month_bar_of_a_utc_plus_2_server_is_not_closed_a_day_early():
+    """Review 14 Dec: December starts 30 Nov 22:00 UTC; on 2 Dec it is still forming."""
+    starts = pd.DatetimeIndex(['2026-09-30 22:00', '2026-10-31 22:00', '2026-11-30 22:00'], tz='UTC')
+    data = pd.DataFrame({'timestamp': starts, 'open': 1., 'high': 1., 'low': 1., 'close': 1., 'volume': 1.})
+    closed = mt5_signals.closed_bars(data, '1Month', pd.Timestamp('2026-12-02 10:00', tz='UTC'))
+    assert list(closed['timestamp']) == list(starts[:2])
+
+
+def test_old_last_bar_blocks_signals_after_a_reopen():
+    later = {**QUOTE, 'timestamp': (NOW + pd.Timedelta(hours=60)).isoformat()}  # Monday open, bars end Friday
+    blocked, _, rows = mt5_signals.evaluate(_breakout(), '1Hour', later, NOW + pd.Timedelta(hours=60))
+    assert rows == [] and 'before the live quote' in blocked
+
+
+def test_spread_spike_blocks_even_when_atr_is_large():
+    """Review 14 Dec: on 1Day/1Week 0.5 x ATR is huge; the 0.1%-of-price cap still catches a rollover spike."""
+    assert mt5_signals._spread_reason(0.5, atr=60.0, price=2000.0, interval='1Day') is None
+    reason = mt5_signals._spread_reason(4.0, atr=60.0, price=2000.0, interval='1Day')  # 4.0 < 30 (0.5 x ATR) but > 2.0
+    assert reason and '0.1% of price' in reason

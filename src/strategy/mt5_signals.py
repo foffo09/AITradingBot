@@ -19,13 +19,62 @@ _SECONDS = {'1Min': 60, '5Min': 300, '15Min': 900, '30Min': 1800, '1Hour': 3600,
             '1Day': 86400, '1Week': 7 * 86400}
 # Spread above this share of ATR14 is abnormal for this timeframe: the cost would eat the expected move.
 MAX_SPREAD_ATR = 0.5
+# On D1/W1/MN1 the ATR is large, so the spread is also capped against the price (a rollover spike is still caught).
+MAX_SPREAD_PRICE = 0.001
 
 
 def closed_bars(data, interval, now):
     """Rows whose interval has ended at ``now`` (MT5 position 0 is the bar still forming)."""
-    starts = data['timestamp']
-    ends = starts + pd.offsets.MonthBegin(1) if interval == '1Month' else starts + pd.Timedelta(seconds=_SECONDS[interval])
-    return data[ends <= now]
+    if interval == '1Month':
+        # Month bars start at the *server's* midnight: a UTC month offset would close them a day early.
+        # The newest monthly bar is the current month, so only the earlier ones are closed.
+        return data.iloc[:-1]
+    return data[data['timestamp'] + pd.Timedelta(seconds=_SECONDS[interval]) <= now]
+
+
+def _stale(bars, interval, quote):
+    """The last closed bar must end within one interval of the live quote (no Friday rule priced on Monday)."""
+    if interval == '1Month':
+        return None
+    end = bars['timestamp'].iloc[-1] + pd.Timedelta(seconds=_SECONDS[interval])
+    gap = (pd.Timestamp(quote['timestamp']) - end).total_seconds()
+    if gap > _SECONDS[interval]:
+        return f'Last closed {interval} bar ended {gap / 60:.0f} min before the live quote (market reopened or history lagging): wait for a new closed bar.'
+    return None
+
+
+def _spread_reason(spread, atr, price, interval):
+    if spread > MAX_SPREAD_ATR * atr or spread > MAX_SPREAD_PRICE * price:
+        return (f'Abnormal spread {spread:g} (limits: {MAX_SPREAD_ATR:g} x ATR14 = {MAX_SPREAD_ATR * atr:.5g}, '
+                f'{MAX_SPREAD_PRICE:.1%} of price = {MAX_SPREAD_PRICE * price:.5g}) on {interval}: suspended.')
+    return None
+
+
+def risk_stop(data, interval, quote, now=None):
+    """(blocked_reason | None, stop distance) for sizing: the widest stop a signal could use (plan_levels BUY/SELL and
+    1.5 x ATR14 on closed bars), so the lot never risks more than the limit whatever the signal's stop is."""
+    now = now or pd.Timestamp.now(tz='UTC')
+    bars = closed_bars(data, interval, now).reset_index(drop=True)
+    if len(bars) < 40:
+        return f'Only {len(bars)} closed bars: at least 40 are needed.', None
+    stale = _stale(bars, interval, quote)
+    if stale:
+        return stale, None
+    spread = quote['ask'] - quote['bid']
+    config = LevelConfig()
+    atr = float(indicators.atr(bars['high'], bars['low'], bars['close'], config.atr_period).iloc[-1])
+    if not math.isfinite(atr) or atr <= 0:
+        return 'ATR14 not available on the closed bars.', None
+    blocked = _spread_reason(spread, atr, quote['bid'], interval)
+    if blocked:
+        return blocked, None
+    stops = [config.atr_multiple * atr]
+    for side, entry in (('BUY', quote['ask']), ('SELL', quote['bid'])):
+        try:
+            stops.append(plan_levels(bars, side, entry, spread)['stop_distance'])
+        except ValueError:
+            pass  # that side would publish no signal (kept NEUTRAL), so it cannot size one either
+    return None, max(stops)
 
 
 def strategies():
@@ -42,8 +91,9 @@ def evaluate(data, interval, quote, now=None):
     if not math.isfinite(atr) or atr <= 0:
         return 'ATR14 not available on the closed bars.', None, []
     spread = quote['ask'] - quote['bid']
-    if spread > MAX_SPREAD_ATR * atr:
-        return (f'Abnormal spread {spread:g} > {MAX_SPREAD_ATR:g} x ATR14 ({atr:.5g}) on {interval}: signals suspended.', atr, [])
+    blocked = _spread_reason(spread, atr, quote['bid'], interval) or _stale(bars, interval, quote)
+    if blocked:
+        return blocked, atr, []
     bar_time = bars['timestamp'].iloc[-1].isoformat()
     rows = []
     for name, strategy in strategies().items():

@@ -211,10 +211,6 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
         if supplied_origin is not None and supplied_origin != origin:
             return JSONResponse({'detail': 'Invalid local Origin.'}, 403)
         path = request.url.path
-        limiter = rate_limit.match(limits, path)
-        wait = limiter.allow() if limiter else 0
-        if wait:
-            return JSONResponse({'detail': 'Too many requests; retry shortly.'}, 429, headers={'Retry-After': str(wait)})
         if path.startswith('/api/'):
             bootstrap = path == '/api/v1/session'
             if bootstrap and supplied_origin is None and not (
@@ -230,6 +226,12 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
                 supplied_origin != origin or request.headers.get('x-local-request') != '1'
             ):
                 return JSONResponse({'detail': 'Explicit same-origin request required.'}, 403)
+        # Counted only after the session checks: a cross-site page (no SameSite=strict cookie) cannot use up the budget.
+        # Health and identity are public probes the launcher polls; they stay unlimited and do nothing.
+        limiter = None if path in {'/api/v1/health', '/api/v1/identity'} else rate_limit.match(limits, path)
+        wait = limiter.allow() if limiter else 0
+        if wait:
+            return JSONResponse({'detail': 'Too many requests; retry shortly.'}, 429, headers={'Retry-After': str(wait)})
         response = await call_next(request)
         response.headers['Cache-Control'] = 'no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -682,7 +684,8 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
 
     @app.get('/api/v1/risk/mt5', response_model=RiskCheckResponse)
     def mt5_risk(symbol: str = 'XAUUSD', interval: Interval = '1Hour'):
-        """Would the owner's limits allow even the minimum lot, with a stop at 1.5 x ATR14? Read-only, no order."""
+        """Would the owner's limits allow even the minimum lot, with the widest stop a signal could use? Read-only, no order."""
+        from src.strategy import mt5_signals as signals
         _symbol(symbol, 'mt5')
         limits, light = load_limits(), traffic_light()
         if light['level'] == 'PRUDENZA':
@@ -698,8 +701,13 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
                 inputs = mt5.risk_inputs(symbol)
             except MT5ReadError as exc:
                 return {**result, 'reason': f'Risk check not possible: {exc}'}
-        atr = indicators.atr(data['high'], data['low'], data['close'], LevelConfig().atr_period).iloc[-1]
-        stop = float(atr) * LevelConfig().atr_multiple if pd.notna(atr) else None
+            try:  # sizing needs a live market: a stale quote (closed market, idle feed) means no lot
+                quote = mt5.latest_quote(symbol)
+            except MT5ReadError as exc:
+                return {**result, 'reason': f'No live quote, no lot is sized: {exc}'}
+        blocked, stop = signals.risk_stop(data, interval, quote)
+        if blocked:
+            return {**result, 'reason': f'Risk check not possible: {blocked}'}
         result['inputs'] = {'equity': inputs['equity'], 'currency': inputs['currency'], 'stop_distance': stop,
                             'open_risk': inputs['open_risk'], 'loss_today': inputs['loss_today'], **inputs['spec']}
         if not clock_ok_for_signals(inputs.get('clock')):

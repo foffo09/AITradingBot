@@ -969,3 +969,15 @@ Il primo push del semaforo (91e9335) aveva 5 test rossi, per un payload `limits`
 Non verificato: niente con MT5 reale. Il collaudo è in `docs/COLLAUDO_FINALE_WINDOWS.md`.
 
 Eccezione ancora attiva: `orjson` 3.13.0 resta l'ultima versione (14/12), quindi i 4 ID PYSEC restano ignorati in pip-audit e `orjson` resta escluso dal sidecar.
+
+Revisione indipendente (14/12): risolti 8 punti segnalati.
+- **Lotto**: calcolato sullo stop più largo che un segnale può usare, non più su 1,5 × ATR.
+- **Verifica rischio**: richiede una quotazione live, quindi niente lotti a mercato chiuso.
+- **Candela mensile in formazione**: esclusa, anche con server UTC+2.
+- **Ultima candela troppo vecchia rispetto alla quotazione**: segnali bloccati.
+- **Spread**: nuovo limite anche allo 0,1% del prezzo, per D1, W1 e MN1.
+- **Limiti di frequenza**: contati solo dopo il controllo di sessione, così una pagina web esterna non può bloccare l'app.
+- **Errore su un simbolo crypto in calibrazione**: non fa più fallire la connessione.
+- **Login**: avviso più chiaro sui conti reali.
+
+Suite: 1079 passati, 2 saltati; Vitest 101; smoke PASS.

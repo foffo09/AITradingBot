@@ -201,10 +201,16 @@ class MT5ReadOnly:
         # Market closed: try crypto symbols that trade on weekends (adds them to Market Watch; not a trading action).
         extra = [item.name for item in symbols if not getattr(item, 'visible', False)
                  and str(getattr(item, 'name', '')).upper().startswith(_ALWAYS_OPEN_PREFIXES)][:_ALWAYS_OPEN_MAX]
-        extra = [name for name in extra if self._module.symbol_select(name, True)]
+        extra = [name for name in extra if self._try_select(name)]
         if extra:
             self._clock_symbols += extra
             self._wait_for_tick()
+
+    def _try_select(self, name):
+        try:  # calibration is best effort: a failing crypto symbol must not fail a valid Demo connection
+            return bool(self._module.symbol_select(name, True))
+        except Exception:
+            return False
 
     def _select(self, terminal, symbol):
         # Adds the symbol to Market Watch so ticks and history are served; not a trading action.
