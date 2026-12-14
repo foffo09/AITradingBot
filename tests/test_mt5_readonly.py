@@ -22,7 +22,16 @@ def terminal(monkeypatch):
         live=True, server_offset_s=0, pc_skew_s=0, sequence=0, unknown_symbols=set(),
         # Weekend: only these symbols (crypto) keep ticking while state.live is False.
         open_symbols=set(), selected=[],
+        # Manual login: the account the trade server signs in (None = wrong password), and the calls received.
+        login_account=None, logins=[],
     )
+
+    def login(number, password=None, server=None, timeout=None):
+        state.logins.append((number, server, timeout))  # the password is not kept, not even by the fixture
+        if state.login_account is None:
+            return False
+        state.account = state.login_account
+        return True
 
     def tick(symbol):
         if symbol in state.open_symbols:
@@ -45,6 +54,7 @@ def terminal(monkeypatch):
                              SimpleNamespace(name='BTCUSD', visible=False)),
         copy_rates_from_pos=lambda *args: state.rows,
         symbol_info=lambda symbol: state.symbol,
+        login=login, last_error=lambda: (-6, 'Authorization failed'),
         TIMEFRAME_D1=1440, TIMEFRAME_H1=60, ACCOUNT_TRADE_MODE_DEMO=0,
     )
     monkeypatch.setattr(mt5_readonly, 'sys', SimpleNamespace(platform='win32'))
@@ -432,7 +442,8 @@ def test_reader_and_worker_expose_no_write_operation():
         source = Path(module.__file__).read_text(encoding='utf-8')
         assert not [name for name in forbidden if name in source], module.__name__
     # risk_inputs reads symbol specs, positions, account and today's deals: read-only like the others.
-    assert mt5_process._OPERATIONS == {'connect', 'snapshot', 'latest_quote', 'market_data', 'risk_inputs', 'close'}
+    # login only signs an empty terminal into a Demo account (real refused, see test_login_*).
+    assert mt5_process._OPERATIONS == {'connect', 'login', 'snapshot', 'latest_quote', 'market_data', 'risk_inputs', 'close'}
 
 
 @pytest.mark.parametrize('interval,constant', [('30Min', 'TIMEFRAME_M30'), ('4Hour', 'TIMEFRAME_H4'),
@@ -513,3 +524,50 @@ def test_risk_inputs_without_a_calibrated_clock_leave_todays_loss_unknown(termin
     reader._clock = None
     reader._module.history_deals_get = lambda start, end: pytest.fail('no day boundary without a calibrated clock')
     assert reader.risk_inputs('XAUUSD')['loss_today'] is None
+
+
+def _empty_terminal(state):
+    demo = state.account
+    state.account = None  # terminal open, no account signed in
+    return demo
+
+
+def test_login_signs_an_empty_terminal_into_demo_then_connects(terminal):
+    reader, state = terminal
+    state.login_account = _empty_terminal(state)
+    outcome = reader.login(123, 'not-a-real-password', 'Offline broker')
+    assert outcome['status'] == 'connected'
+    assert state.logins == [(123, 'Offline broker', 5000)]
+    assert 'not-a-real-password' not in str(outcome)
+
+
+def test_login_is_not_used_when_an_account_is_already_active(terminal):
+    reader, state = terminal
+    outcome = reader.login(123, 'pw', 'Offline broker')
+    assert outcome['status'] == 'connected' and 'already active' in outcome['reason'] and state.logins == []
+
+
+def test_login_refuses_a_real_account_and_never_switches_an_active_one(terminal):
+    reader, state = terminal
+    demo = _empty_terminal(state)
+    state.login_account = SimpleNamespace(**{**vars(demo), 'trade_mode': 2})  # ACCOUNT_TRADE_MODE_REAL
+    outcome = reader.login(123, 'pw', 'Offline broker')
+    assert outcome['status'] == 'unavailable' and 'not a Demo account' in outcome['reason']
+    assert reader.snapshot()['account'] is None, 'nothing is read from a real account'
+    state.logins.clear()
+    outcome = reader.login(456, 'pw', 'Offline broker')  # real account still active in the terminal
+    assert outcome['status'] == 'unavailable' and 'non-Demo account is active' in outcome['reason'] and state.logins == []
+
+
+def test_wrong_password_reports_the_mt5_code_and_hint(terminal):
+    reader, state = terminal
+    _empty_terminal(state)
+    outcome = reader.login(123, 'wrong', 'Offline broker')
+    assert outcome['status'] == 'unavailable' and outcome['mt5_error'] == [-6, 'Authorization failed']
+    assert 'sign in again' in outcome['reason']
+
+
+@pytest.mark.parametrize('args', [(0, 'pw', 'S'), (True, 'pw', 'S'), (1, '', 'S'), (1, 'pw', ' ')])
+def test_login_rejects_incomplete_input_before_touching_the_terminal(terminal, args):
+    reader, state = terminal
+    assert reader.login(*args)['status'] == 'unavailable' and state.logins == []

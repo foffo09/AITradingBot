@@ -313,3 +313,21 @@ Inventario della piattaforma di build. Il sidecar Windows x64 include anche `Met
 | zerovec-derive | 0.11.7 | Unicode-3.0 |
 | zlib-rs | 0.6.8 | Zlib |
 | zmij | 1.0.23 | MIT |
+
+
+## Portachiavi di sistema (facoltativo, solo Windows, aggiunto il 14/12/2026)
+
+Installati con `packaging/backend/requirements-mt5.txt` e inclusi nel sidecar solo se presenti. Servono solo a ricordare la password del conto Demo MT5 nella Gestione credenziali di Windows (blocco B2).
+
+| Libreria | Versione | Licenza | Scopo |
+|---|---|---|---|
+| keyring | 25.7.0 | MIT | accesso al portachiavi di sistema |
+| pywin32-ctypes | 0.2.3 | BSD-3-Clause | backend Windows di keyring |
+| jaraco.classes | 3.4.0 | MIT | dipendenza di keyring |
+| jaraco.context | 6.1.2 | MIT | dipendenza di keyring |
+| jaraco.functools | 4.6.0 | MIT | dipendenza di keyring |
+| more-itertools | 11.2.1 | MIT | dipendenza di jaraco.functools |
+| importlib-metadata | 10.2.0 | Apache-2.0 | ricerca dei backend di keyring |
+| zipp | 4.1.2 | MIT | dipendenza di importlib-metadata |
+| lazy-importer | 0.1.0 | Apache-2.0 | dipendenza di importlib-metadata |
+| backports.tarfile | 1.2.0 | MIT | dipendenza di jaraco.context (Python < 3.12) |

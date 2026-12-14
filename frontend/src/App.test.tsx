@@ -762,6 +762,20 @@ describe("MetaTrader 5 in sola lettura", () => {
   const demoState = {api_version: "1", context: "demo", positions: [], orders: [], trades: [],
     automation: {state: "STOPPED", context: "demo"}, connection: {status: "local", reason: "Local ledger"},
     account: {cash: 10000, equity: 10000, initial_cash: 10000, currency: "USD", source: "local-simulation"}};
+  it("accesso manuale Demo: invia numero, server e password una volta, poi svuota il campo", async () => {
+    withRoutes({"/state?context=demo": demoState, "/state?context=mt5": mt5State(99.81), "/connections/mt5/login": mt5State(99.81)});
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: "Connessioni" }));
+    await userEvent.click(screen.getByText("Accesso manuale (solo conto Demo)"));
+    await userEvent.type(screen.getByLabelText("Numero conto"), "5012345");
+    await userEvent.type(screen.getByLabelText("Server"), "TenTrade-Server");
+    await userEvent.type(screen.getByLabelText("Password"), "fixture-pw");
+    await userEvent.click(screen.getByRole("button", { name: "Accedi al conto Demo" }));
+    await waitFor(() => expect((screen.getByLabelText("Contesto") as HTMLSelectElement).value).toBe("mt5"));
+    const call = fetcher.mock.calls.find(([url]) => String(url).includes("/connections/mt5/login"))!;
+    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({login: 5012345, server: "TenTrade-Server", password: "fixture-pw", remember: false});
+    expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
+  });
   it("dopo la verifica MT5 riuscita passa al conto MT5 in euro, non al conto virtuale Demo", async () => {
     withRoutes({"/state?context=demo": demoState, "/state?context=mt5": mt5State(2534.18), "/connections/mt5": mt5State(2534.18)});
     render(<App />);

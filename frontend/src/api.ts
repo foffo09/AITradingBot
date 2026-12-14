@@ -497,6 +497,9 @@ export const api = {
     if (state.context !== c) throw new ApiError("Risposta del contesto non coerente.");
     return state;
   },
+  mt5Login: async (login: number, server: string, password: string, remember: boolean) =>
+    parseState(await request("/connections/mt5/login", { method: "POST", timeoutMs: 45000,
+      body: JSON.stringify({ login, server, password, remember }) })),
   connect: async (c: "paper" | "mt5") =>
     parseState(await request(`/connections/${c}`, { method: "POST" })),
   walkForward: async (c: Context, symbol: string, training_bars?: number, test_bars?: number) =>

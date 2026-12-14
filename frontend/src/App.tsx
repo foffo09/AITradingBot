@@ -608,6 +608,34 @@ function Mt5DiagnosticsPanel({ diagnostics }: { diagnostics: Mt5Diagnostics }) {
     </section>
   );
 }
+// Manual sign-in for a terminal with no account: Demo only (the backend refuses real accounts).
+function Mt5Login({ disabled, onResult }: { disabled: boolean; onResult: (state: State) => void }) {
+  const [login, setLogin] = useState(""), [server, setServer] = useState(""), [password, setPassword] = useState(""),
+    [remember, setRemember] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true); setError("");
+    try { onResult(await api.mt5Login(Number(login), server.trim(), password, remember)); }
+    catch (e) { setError(message(e)); }
+    finally { setPassword(""); setBusy(false); }
+  }
+  return (
+    <details className="collapsible">
+      <summary>Accesso manuale (solo conto Demo)</summary>
+      <form onSubmit={(event) => void submit(event)} className="login-form">
+        <p className="notice">Da usare solo se MetaTrader 5 è aperto senza un conto attivo. Un conto reale viene rifiutato.
+          La password va solo al terminale; se scegli "Ricorda", viene salvata nel portachiavi di sistema (Gestione credenziali di Windows), mai in file o log.</p>
+        <label>Numero conto<input inputMode="numeric" pattern="[0-9]{1,19}" required value={login} onChange={(e) => setLogin(e.target.value)} /></label>
+        <label>Server<input required maxLength={64} value={server} onChange={(e) => setServer(e.target.value)} placeholder="es. TenTrade-Server" /></label>
+        <label>Password<input type="password" autoComplete="current-password" maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)}
+          placeholder="vuota = usa quella salvata" /></label>
+        <label className="inline"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Ricorda nel portachiavi di sistema</label>
+        <button className="secondary" type="submit" disabled={disabled || busy}>{busy ? "Accesso in corso…" : "Accedi al conto Demo"}</button>
+        {error && <ErrorNote>{error}</ErrorNote>}
+      </form>
+    </details>
+  );
+}
 function Connections({ onChanged, onConnected }: { onChanged: () => void; onConnected: (c: "paper" | "mt5") => void }) {
   const [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
@@ -644,8 +672,9 @@ function Connections({ onChanged, onConnected }: { onChanged: () => void; onConn
                 : "Disponibilità del bridge locale MetaTrader 5. Se assente, il backend spiega il limite di piattaforma."}
             </p>
             <p className="notice">
-              Configurazione esterna al frontend. Nessuna password o chiave
-              viene richiesta o salvata nella UI.
+              {c === "paper"
+                ? "Configurazione esterna al frontend. Nessuna password o chiave viene richiesta o salvata nella UI."
+                : "All'avvio l'app si aggancia da sola al terminale MT5 già aperto. La password Demo serve solo per l'accesso manuale qui sotto."}
             </p>
             <button
               className="primary"
@@ -654,6 +683,11 @@ function Connections({ onChanged, onConnected }: { onChanged: () => void; onConn
             >
               {busy === c ? "Verifica in corso…" : `Verifica ${contexts[c]}`}
             </button>
+            {c === "mt5" && <Mt5Login disabled={!!busy} onResult={(result) => {
+              setState(result); onChanged();
+              if (result.connection.status === "connected") onConnected("mt5");
+              void api.mt5Diagnostics().then(setDiagnostics).catch(() => null);
+            }} />}
           </section>
         ))}
       </div>

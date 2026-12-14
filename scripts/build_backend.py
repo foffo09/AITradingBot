@@ -43,6 +43,9 @@ def build_command(output: Path) -> list[str]:
             '--exclude-module', 'orjson',
             # MIT requires MetaQuotes' notice in every copy: ship the wheel's own LICENSE.txt.
             *(['--copy-metadata', 'MetaTrader5'] if native_target() == 'x86_64-pc-windows-msvc' else []),
+            # Optional keyring (B2): backends are found through entry points, so metadata and submodules are bundled.
+            *(['--copy-metadata', 'keyring', '--collect-submodules', 'keyring']
+              if native_target() == 'x86_64-pc-windows-msvc' and importlib.util.find_spec('keyring') else []),
             str(ROOT / 'packaging/backend/entrypoint.py')]
 
 

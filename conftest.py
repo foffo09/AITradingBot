@@ -63,6 +63,7 @@ def pytest_sessionstart(session):
             os.environ.pop(name, None)
     os.environ.update(TRADING_MODE="demo", AUTO_TRADE="false", PYTHON_DOTENV_DISABLED="1")
     os.environ["PAPER_EXECUTION_SCOPE"] = "disabled"
+    os.environ["AITB_MT5_AUTOCONNECT"] = "0"  # tests never start a real terminal worker at app start-up
     os.environ.pop("PAPER_COORDINATOR_DIRECTORY", None)
 
 

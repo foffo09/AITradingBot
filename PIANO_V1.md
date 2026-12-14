@@ -16,8 +16,8 @@ Legenda: FATTO = fatto e provato su Mac o in CI · PARZIALE · NON FATTO · DA P
 | A4 Messaggi distinti | FATTO | fasi `platform`/`import`/`terminal_not_running`/`initialize`/`terminal_info`/`account`; codici MT5 −6, −10001…−10005 con il passo da fare; mercato chiuso o feed fermo; storico e dati non validi |
 | A5 Ora legale nello storico | LIMITE NOTO | non correggibile senza le regole del fuso del broker; segnalato sotto il grafico e in `docs/MT5_TIME.md` |
 | A6 Grafico a mercato chiuso | FATTO su Mac · DA PROVARE SU WINDOWS | calibrazione su crypto 24/7 oppure ultimo offset misurato sullo stesso server (≤ 31 giorni) mostrato NON VERIFICATO con data, segnali bloccati; `docs/MT5_TIME.md` |
-| B1 Avvio con un clic e aggancio automatico | PARZIALE | launcher e app desktop avviano il backend; l'aggancio a MT5 richiede ancora "Verifica MetaTrader 5" |
-| B2 Login manuale solo Demo, keyring facoltativo | NON FATTO | — |
+| B1 Avvio con un clic e aggancio automatico | FATTO su Mac · DA PROVARE SU WINDOWS | all'avvio (solo Windows) un tentativo di aggancio in sola lettura al terminale già aperto, senza mai avviarlo; `AITB_MT5_AUTOCONNECT=0` lo disattiva; launcher, arresto, istanza unica e cartella dati invariati; `test_mt5_is_attached_once_at_start_up_when_enabled` |
+| B2 Login manuale solo Demo, keyring facoltativo | FATTO su Mac · DA PROVARE SU WINDOWS | `POST /api/v1/connections/mt5/login` e modulo in Connessioni: solo se nessun conto è attivo, conto reale rifiutato, password mai restituita o registrata; "Ricorda" usa il portachiavi di sistema (`keyring` 25.7.0, facoltativo); `test_login_*` |
 | C Schermata unica | PARZIALE | React/FastAPI/Tauri senza Streamlit; oggi più pagine, non una schermata unica con pannelli a scomparsa |
 | D1 Indicatori (SMA 10, BB 20, RSI 14, Stoch %K, MACD, ATR 14) | FATTO | `tests/test_indicators.py` |
 | D2 Strategie configurabili (SMA, RSI, MACD, Bollinger, Breakout) | FATTO | `tests/test_indicator_strategies.py`; backtest configurabile; con MT5 tutte e 5 generano segnali (D3) |

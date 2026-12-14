@@ -22,13 +22,14 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from config.settings import AppSettings
 from src.backtesting.engine import BacktestEngine
 from src.backtesting.walk_forward import walk_forward_evaluate
 from src.broker.alpaca_client import AlpacaClient
 from src.broker.mt5_readonly import MT5ReadError, clock_ok_for_signals, max_clock_skew_s
+from src.broker import mt5_credentials
 from src.broker.mt5_process import MT5Process
 from src.trading.offline_executor import OfflineExecutor, OfflineExecutionError
 from src.data import indicators
@@ -66,6 +67,15 @@ class TradeInput(BaseModel):
     side: Literal['buy', 'sell']
     idempotency_key: UUID
     quantity: Positive
+
+
+class Mt5LoginInput(BaseModel):
+    """Manual Demo sign-in. The password is a SecretStr: never echoed, logged or stored outside the OS keyring."""
+    model_config = ConfigDict(extra='forbid')
+    login: Annotated[int, Field(strict=True, gt=0, lt=2**63)]
+    server: Annotated[str, Field(min_length=1, max_length=64, pattern=r'^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$')]
+    password: Annotated[SecretStr, Field(max_length=128)] = SecretStr('')
+    remember: bool = False
 
 
 class AutomationInput(BaseModel):
@@ -144,6 +154,11 @@ def _indicators(data, currency):
                  points=[{'time': int(pd.Timestamp(timestamp).timestamp()), 'value': float(value) if pd.notna(value) and math.isfinite(value) else None}
                          for timestamp, value in zip(data['timestamp'], values)])
             for identity, label, values, pane, unit, method, parameters in rows]
+
+
+def mt5_autoconnect_enabled():
+    """Windows only; AITB_MT5_AUTOCONNECT=0 turns the start-up attach off."""
+    return platform.system() == 'Windows' and os.environ.get('AITB_MT5_AUTOCONNECT', '1') != '0'
 
 
 def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -> FastAPI:
@@ -733,6 +748,22 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
         with context_lock('mt5'):
             return {'api_version': '1', **mt5.diagnostics}
 
+    @app.post('/api/v1/connections/mt5/login', response_model=StateResponse)
+    def login_mt5(body: Mt5LoginInput):
+        typed = body.password.get_secret_value()
+        password = typed or mt5_credentials.load(body.login, body.server)
+        if not password:
+            raise HTTPException(422, 'Password required: none is saved in the system keyring for this Demo account.')
+        with context_lock('mt5'):
+            mt5.login(body.login, password, body.server)
+            result = state('mt5')
+        if result['connection']['status'] == 'connected':
+            if body.remember and typed:
+                mt5_credentials.save(body.login, body.server, typed)
+            elif not body.remember:
+                mt5_credentials.forget(body.login, body.server)
+        return result
+
     @app.post('/api/v1/connections/mt5', response_model=StateResponse)
     def connect_mt5():
         with context_lock('mt5'):
@@ -747,6 +778,14 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
                 control.close()
 
     app.state.close = close
+
+    def attach_mt5():
+        # One read-only attach at start-up (B1). connect() never launches the terminal: if MetaTrader 5 is not
+        # open, the reason is shown and "Verifica MetaTrader 5" retries.
+        with locks['mt5']:
+            mt5.connect()
+    if mt5_autoconnect_enabled():
+        threading.Thread(target=attach_mt5, daemon=True, name='mt5-autoconnect').start()
     if ui_dir is not None:
         ui = Path(ui_dir).resolve(strict=True)
         if not (ui / 'index.html').is_file():

@@ -167,3 +167,62 @@ def test_closed_market_shows_bars_with_the_stored_offset_and_says_so(app, monkey
     market = c.get('/api/v1/market?context=mt5&symbol=XAUUSD&interval=1Hour').json()
     assert market['status'] == 'ready' and market['bars'] and 'not verified' in market['reason']
     assert market['metadata']['clock']['verified'] is False
+
+
+def test_mt5_is_attached_once_at_start_up_when_enabled(tmp_path, monkeypatch):
+    import threading
+    from src.api import local_app
+    attached = threading.Event()
+    monkeypatch.setattr(MT5Process, 'connect', lambda self, **kwargs: attached.set())
+    monkeypatch.setattr(local_app, 'mt5_autoconnect_enabled', lambda: True)
+    local_app.create_local_app(data_dir=tmp_path, port=8123)
+    assert attached.wait(5), 'read-only attach started without a click'
+
+
+@pytest.mark.parametrize('system,flag,expected', [('Windows', None, True), ('Windows', '0', False), ('Darwin', None, False)])
+def test_autoconnect_only_on_windows_and_can_be_turned_off(monkeypatch, system, flag, expected):
+    from src.api import local_app
+    monkeypatch.setattr(local_app.platform, 'system', lambda: system)
+    if flag is None:
+        monkeypatch.delenv('AITB_MT5_AUTOCONNECT', raising=False)
+    else:
+        monkeypatch.setenv('AITB_MT5_AUTOCONNECT', flag)
+    assert local_app.mt5_autoconnect_enabled() is expected
+
+
+@pytest.fixture
+def login_app(app, monkeypatch):
+    from src.broker import mt5_credentials
+    c, _ = app
+    calls, vault = [], {}
+    monkeypatch.setattr(MT5Process, 'login', lambda self, login, password, server: calls.append((login, password, server)))
+    monkeypatch.setattr(mt5_credentials, 'save', lambda login, server, password: vault.__setitem__((login, server), password))
+    monkeypatch.setattr(mt5_credentials, 'load', lambda login, server: vault.get((login, server)))
+    monkeypatch.setattr(mt5_credentials, 'forget', lambda login, server: vault.pop((login, server), None))
+    return c, calls, vault
+
+
+def test_manual_demo_login_never_echoes_the_password_and_can_remember_it(login_app, caplog):
+    c, calls, vault = login_app
+    body = {'login': 5012345, 'server': 'TenTrade-Server', 'password': 'fixture-pw-1', 'remember': True}
+    response = c.post('/api/v1/connections/mt5/login', json=body, headers=ORIGIN)
+    assert response.status_code == 200 and 'fixture-pw-1' not in response.text and 'fixture-pw-1' not in caplog.text
+    assert calls == [(5012345, 'fixture-pw-1', 'TenTrade-Server')] and vault == {(5012345, 'TenTrade-Server'): 'fixture-pw-1'}
+    # Saved in the keyring: the next login works without typing it; unticking "remember" forgets it.
+    assert c.post('/api/v1/connections/mt5/login', json={**body, 'password': '', 'remember': False}, headers=ORIGIN).status_code == 200
+    assert calls[-1][1] == 'fixture-pw-1' and vault == {}
+
+
+@pytest.mark.parametrize('body', [{'login': 1, 'server': 'S'}, {'login': 0, 'server': 'S', 'password': 'p'},
+                                  {'login': '1', 'server': 'S', 'password': 'p'}, {'login': 1, 'server': 'bad/server', 'password': 'secret-x'},
+                                  {'login': 1, 'server': 'S', 'password': 'p', 'extra': 1}])
+def test_invalid_or_passwordless_login_is_rejected_without_echo(login_app, body):
+    c, calls, _ = login_app
+    response = c.post('/api/v1/connections/mt5/login', json=body, headers=ORIGIN)
+    assert response.status_code == 422 and calls == [] and 'secret-x' not in response.text
+
+
+def test_login_requires_the_local_session(login_app):
+    c, calls, _ = login_app
+    response = c.post('/api/v1/connections/mt5/login', json={'login': 1, 'server': 'S', 'password': 'p'})
+    assert response.status_code in {401, 403} and calls == []

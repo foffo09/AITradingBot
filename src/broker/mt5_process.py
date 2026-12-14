@@ -26,7 +26,8 @@ import uuid
 from src.broker.mt5_readonly import INITIALIZE_TIMEOUT_MS, MT5ReadError, MT5ReadOnly
 
 _SUPPORTED = sys.platform == 'win32'
-_OPERATIONS = {'connect', 'snapshot', 'latest_quote', 'market_data', 'risk_inputs', 'close'}
+# 'login' signs a terminal with no account into a Demo account (real accounts refused): no trading call.
+_OPERATIONS = {'connect', 'login', 'snapshot', 'latest_quote', 'market_data', 'risk_inputs', 'close'}
 _CLEANUP_SECONDS = .25
 # Cold interpreter + __mp_main__ re-import + package import, measured separately from MT5 itself.
 _STARTUP_SECONDS = 30.0
@@ -206,7 +207,11 @@ class MT5Process:
         finally:
             self._lock.release()
 
-    def connect(self, *, reset_history=True):
+    def login(self, login, password, server):
+        """Manual Demo sign-in through a fresh worker; the password crosses the pipe once and is not kept."""
+        self.connect(credentials=(login, password, server))
+
+    def connect(self, *, reset_history=True, credentials=None):
         if reset_history:  # an explicit "Verifica MetaTrader 5" re-arms the automatic history retries
             self._history_attempts = {}
         self.close()
@@ -251,7 +256,8 @@ class MT5Process:
             self._worker_info['startup_ms'] = round((time.monotonic() - started) * 1000)
             self._status = 'connecting'
             try:
-                outcome = self._request('connect', self._load_clock(), seconds=_CONNECT_SECONDS)
+                outcome = (self._request('connect', self._load_clock(), seconds=_CONNECT_SECONDS) if credentials is None else
+                           self._request('login', *credentials, self._load_clock(), seconds=3 * _CONNECT_SECONDS))
             except MT5ReadError:
                 return
             if isinstance(outcome, dict) and outcome.get('status') in {'connected', 'unavailable', 'unsupported'}:

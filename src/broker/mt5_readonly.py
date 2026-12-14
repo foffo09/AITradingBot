@@ -267,6 +267,59 @@ class MT5ReadOnly:
             return outcome('unavailable', phase, reason, mt5_error)
         return outcome('connected', 'connected', 'Windows terminal read-only; account observation is not a broker timestamp.')
 
+    def login(self, login, password, server, last_clock=None):
+        """Manual sign-in, only when no account is active in the open terminal; a real account is refused.
+
+        The password goes to the terminal only and is never stored, logged or returned here.
+        """
+        started = time.monotonic()
+        if sys.platform != 'win32':
+            return {'status': 'unsupported', 'phase': 'platform', 'reason': 'MetaTrader 5 is unsupported on this platform; Windows terminal required.',
+                    'mt5_error': None, 'elapsed_ms': 0}
+        if (isinstance(login, bool) or not isinstance(login, Integral) or login <= 0 or not isinstance(password, str)
+                or not password or not isinstance(server, str) or not server.strip()):
+            return {'status': 'unavailable', 'phase': 'login', 'reason': 'Login number, server and password are required.',
+                    'mt5_error': None, 'elapsed_ms': 0}
+        outcome = self.connect(last_clock)
+        if outcome['status'] == 'connected':
+            return {**outcome, 'reason': 'An account is already active in MetaTrader 5: connected to it, manual login not used.'}
+        if outcome['phase'] != 'account':
+            return outcome  # terminal closed, not initialised or disconnected: logging in would not help
+        module = importlib.import_module('MetaTrader5')
+        try:
+            if not module.initialize(timeout=INITIALIZE_TIMEOUT_MS):
+                error = _last_error(module)
+                module.shutdown()
+                return {'status': 'unavailable', 'phase': 'initialize', 'reason': 'Terminal initialization failed before login.',
+                        'mt5_error': error, 'elapsed_ms': round((time.monotonic() - started) * 1000)}
+            active = module.account_info()
+            if active is not None and getattr(active, 'login', 0):
+                module.shutdown()  # connect() refused it, so it is not a verified Demo account: never switch it here
+                return {'status': 'unavailable', 'phase': 'account', 'mt5_error': None, 'elapsed_ms': round((time.monotonic() - started) * 1000),
+                        'reason': 'A non-Demo account is active in MetaTrader 5: switch to a Demo account there. '
+                                  'Manual login is only for a terminal with no account.'}
+            if not module.login(int(login), password=password, server=server.strip(), timeout=INITIALIZE_TIMEOUT_MS):
+                error = _last_error(module)
+                module.shutdown()
+                advice = hint(error)
+                return {'status': 'unavailable', 'phase': 'login', 'mt5_error': error, 'elapsed_ms': round((time.monotonic() - started) * 1000),
+                        'reason': 'Login refused by the trade server' + (f' (MT5 {error[0]}: {error[1]})' if error else '') + (f' — {advice}.' if advice else '.')}
+            try:
+                _demo_account(module, module.account_info())
+            except MT5ReadError:
+                module.shutdown()
+                return {'status': 'unavailable', 'phase': 'account', 'mt5_error': None, 'elapsed_ms': round((time.monotonic() - started) * 1000),
+                        'reason': 'The account is not a Demo account: refused. Switch MetaTrader 5 back to a Demo account; nothing was read.'}
+            module.shutdown()
+        except Exception as error:
+            try:
+                module.shutdown()
+            except Exception:
+                pass
+            return {'status': 'unavailable', 'phase': 'login', 'reason': f'Login failed ({type(error).__name__}).', 'mt5_error': None,
+                    'elapsed_ms': round((time.monotonic() - started) * 1000)}
+        return self.connect(last_clock)  # attach read-only to the Demo account now active, with the usual checks
+
     # shortcut: native reads expose no timeout, isolate MT5 in a process before requiring a hard deadline.
     def _terminal(self):
         if self._module is None:
