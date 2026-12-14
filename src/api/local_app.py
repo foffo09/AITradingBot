@@ -790,7 +790,7 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
         # One read-only attach at start-up (B1). connect() never launches the terminal: if MetaTrader 5 is not
         # open, the reason is shown and "Verifica MetaTrader 5" retries.
         with locks['mt5']:
-            mt5.connect()
+            mt5.connect(quiet=True)
     if mt5_autoconnect_enabled():
         threading.Thread(target=attach_mt5, daemon=True, name='mt5-autoconnect').start()
     if ui_dir is not None:

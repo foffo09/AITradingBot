@@ -98,6 +98,7 @@ class MT5Process:
         self._reason = 'Explicit terminal connection required.'
         self._worker_info = None
         self._history_attempts = {}
+        self._quiet = False
         self._diagnostics = {'state': 'disconnected', 'phase': None, 'error_type': None, 'mt5_error': None,
                              'elapsed_ms': None, 'request_id': None, 'worker': None, 'at': None}
 
@@ -123,7 +124,8 @@ class MT5Process:
                                  elapsed_ms=elapsed_ms, worker=self._worker_info,
                                  at=datetime.now(timezone.utc).isoformat())
         if status == 'unavailable':
-            _LOG.warning('MT5 %s failed: %s (type=%s, mt5=%s, worker=%s, elapsed_ms=%s, request=%s)', phase, reason,
+            # The start-up attach (quiet) finding MT5 closed is normal: INFO, so launchers do not see an error.
+            (_LOG.info if self._quiet else _LOG.warning)('MT5 %s failed: %s (type=%s, mt5=%s, worker=%s, elapsed_ms=%s, request=%s)', phase, reason,
                          error_type, mt5_error, self._worker_info, elapsed_ms, self._diagnostics['request_id'])
 
     def _dispose(self):
@@ -211,7 +213,14 @@ class MT5Process:
         """Manual Demo sign-in through a fresh worker; the password crosses the pipe once and is not kept."""
         self.connect(credentials=(login, password, server))
 
-    def connect(self, *, reset_history=True, credentials=None):
+    def connect(self, *, reset_history=True, credentials=None, quiet=False):
+        self._quiet = quiet
+        try:
+            self._connect(reset_history, credentials)
+        finally:
+            self._quiet = False
+
+    def _connect(self, reset_history, credentials):
         if reset_history:  # an explicit "Verifica MetaTrader 5" re-arms the automatic history retries
             self._history_attempts = {}
         self.close()

@@ -173,7 +173,7 @@ def test_mt5_is_attached_once_at_start_up_when_enabled(tmp_path, monkeypatch):
     import threading
     from src.api import local_app
     attached = threading.Event()
-    monkeypatch.setattr(MT5Process, 'connect', lambda self, **kwargs: attached.set())
+    monkeypatch.setattr(MT5Process, "connect", lambda self, **kwargs: attached.set() if kwargs.get("quiet") else None)
     monkeypatch.setattr(local_app, 'mt5_autoconnect_enabled', lambda: True)
     local_app.create_local_app(data_dir=tmp_path, port=8123)
     assert attached.wait(5), 'read-only attach started without a click'

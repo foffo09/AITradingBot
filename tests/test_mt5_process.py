@@ -501,3 +501,17 @@ def test_only_a_verified_clock_is_stored_for_the_next_connect(tmp_path, monkeypa
     clock_file.write_text('not json', encoding='utf-8')
     assert process._load_clock() is None
     assert mt5_process.MT5Process()._load_clock() is None
+
+
+def test_start_up_attach_failure_is_info_not_warning(monkeypatch, caplog):
+    """MT5 closed at start-up is normal: launchers that treat stderr warnings as errors must keep working."""
+    import logging
+    from src.broker import mt5_process
+    process = mt5_process.MT5Process()
+    caplog.set_level(logging.INFO, logger='aitradingbot.mt5')
+    process._quiet = True
+    process._record('unavailable', 'MetaTrader 5 terminal is not running.', phase='terminal_not_running')
+    process._quiet = False
+    process._record('unavailable', 'Manual check failed.', phase='initialize')
+    levels = {record.getMessage().split(' failed')[0]: record.levelname for record in caplog.records}
+    assert levels == {'MT5 terminal_not_running': 'INFO', 'MT5 initialize': 'WARNING'}
