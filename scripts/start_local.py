@@ -132,6 +132,21 @@ def default_data_dir():
     return Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local' / 'share'))) / 'AITradingBot' / 'local-service'
 
 
+def _safe_error_message(error):
+    detail = re.sub(r'[\r\n\t]+', ' ', str(error)).strip()
+    if not detail:
+        return 'Dettaglio non disponibile.'
+    detail = re.sub(
+        r"""(?i)\b(password|passwd|token|secret|api[_-]?key|authorization)\b(\s*[:=]\s*)(?:'[^']*'|"[^"]*"|[^,\s;]+)""",
+        r'\1\2<redacted>',
+        detail,
+    )
+    detail = re.sub(r'(?i)\bhttps?://[^\s\'"<>]+', '<URL>', detail)
+    detail = re.sub(r'(?i)(?:[a-z]:\\|\\\\)[^\r\n]*', '<percorso locale>', detail)
+    detail = re.sub(r'(?<![:\w])/(?!/)[^\r\n]*', '<percorso locale>', detail)
+    return detail[:500]
+
+
 def _read_control(path):
     if path.is_symlink() or path.stat().st_size > 4096:
         raise RuntimeError('File di controllo locale non valido.')
@@ -245,7 +260,8 @@ def main(argv=None):
         return 0
     except (OSError, ValueError, RuntimeError, urllib.error.URLError, portalocker.LockException) as error:
         phase = 'stop' if args.stop else 'start'
-        print(f'Avvio/arresto non riuscito ({phase}/{type(error).__name__}). Verifica build, directory e istanza locale; nessun ordine inviato.', file=sys.stderr)
+        detail = _safe_error_message(error)
+        print(f'Avvio/arresto non riuscito ({phase}/{type(error).__name__}): {detail}. Nessun ordine inviato.', file=sys.stderr)
         return 1
     finally:
         if child is not None:

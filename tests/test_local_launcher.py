@@ -103,6 +103,52 @@ def test_launcher_with_missing_frontend_does_not_start_process_or_create_data(tm
     assert not directory.exists()
 
 
+def test_launcher_reports_stale_control_error_without_recovering_or_starting_child(
+        tmp_path, monkeypatch, capsys):
+    from scripts import start_local
+
+    ui = tmp_path / 'ui'
+    ui.mkdir()
+    (ui / 'index.html').write_text('fixture')
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    control = data_dir / 'web-service.json'
+    record = {'pid': 987654, 'port': 65451, 'instance_id': 'a' * 32}
+    control.write_text(json.dumps(record))
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('A stale control record must be rejected before starting a child')
+
+    monkeypatch.setattr(start_local.subprocess, 'Popen', forbidden)
+    assert start_local.main(['--no-browser', '--ui-dir', str(ui),
+                             '--data-dir', str(data_dir)]) == 1
+
+    error = capsys.readouterr().err
+    assert 'start/RuntimeError' in error
+    assert 'Controllo già presente' in error
+    assert '--recover-stale' in error
+    assert str(tmp_path) not in error
+    assert json.loads(control.read_text()) == record
+
+
+@pytest.mark.parametrize('path', [
+    r'C:\Users\private\App Data\local-service\web-service.json',
+    '/Users/private/Library/Application Support/AITradingBot/web-service.json',
+])
+def test_launcher_error_details_redact_paths_and_secrets(path):
+    from scripts.start_local import _safe_error_message
+
+    detail = _safe_error_message(
+        RuntimeError(f'token=synthetic-token failed at {path}'),
+    )
+
+    assert 'failed at' in detail
+    assert '<percorso locale>' in detail
+    assert '<redacted>' in detail
+    assert 'synthetic-token' not in detail
+    assert path not in detail
+
+
 def test_launcher_lock_excludes_second_owner_and_releases_after_exit(tmp_path):
     from scripts.start_local import launcher_lock
     with launcher_lock(tmp_path):
