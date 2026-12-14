@@ -145,11 +145,14 @@ def _gold_bars(self, symbol, interval):
 ])
 def test_mt5_risk_endpoint_applies_the_owner_limits_and_explains(app, monkeypatch, inputs, ok, words):
     c, _ = app
+    from src.api import local_app
+    monkeypatch.setattr(local_app, 'traffic_light', lambda: {'level': 'OPERARE', 'reason': 'test', 'active': []})
     monkeypatch.setattr(MT5Process, 'market_data', _gold_bars)
     monkeypatch.setattr(MT5Process, 'risk_inputs', lambda self, symbol: inputs)
     body = c.get('/api/v1/risk/mt5?symbol=XAUUSD&interval=1Hour').json()
     assert body['ok'] is ok and words in body['reason'], body['reason']
-    assert body['limits'] == {'per_trade': 0.01, 'total_open': 0.03, 'daily_loss': 0.03}
+    assert {k: v for k, v in body['limits'].items() if k != 'events_level'} == {'per_trade': 0.01, 'total_open': 0.03, 'daily_loss': 0.03}
+    assert body['limits']['events_level'] == 'OPERARE'
     assert body['inputs']['stop_distance'] == pytest.approx(6.0)
     assert c.get('/api/v1/state?context=mt5').json()['automation']['state'] == 'STOPPED'
 

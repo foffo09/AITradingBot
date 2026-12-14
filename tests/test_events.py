@@ -15,8 +15,8 @@ def _file(tmp_path, **data):
     return path
 
 
-def test_shipped_file_is_valid_and_operating():
-    assert events.traffic_light(now=NOW)['level'] == 'OPERARE'
+def test_shipped_file_is_valid():
+    assert 'invalid' not in events.traffic_light(now=NOW)['reason']
 
 
 def test_active_event_raises_the_level_only_while_it_lasts(tmp_path):

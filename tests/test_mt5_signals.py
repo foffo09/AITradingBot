@@ -71,6 +71,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(MT5Process, 'market_data', lambda self, symbol, interval: _bars([2000.0 + (i % 3) for i in range(60)] + [2010.0, 1990.0], pd.Timestamp.now(tz='UTC')))
     monkeypatch.setattr(MT5Process, 'risk_inputs', lambda self, symbol: {'spec': SPEC})
     monkeypatch.setattr(MT5Process, 'latest_quote', lambda self, symbol: QUOTE)
+    from src.api import local_app  # tests never depend on the owner's config/eventi.json
+    monkeypatch.setattr(local_app, 'traffic_light', lambda: {'level': 'OPERARE', 'reason': 'test', 'active': []})
     c = TestClient(create_local_app(data_dir=tmp_path, port=8123), base_url='http://127.0.0.1:8123')
     assert c.get('/api/v1/session', headers={'Origin': ORIGIN['Origin']}).status_code == 200
     return c
