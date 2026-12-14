@@ -732,18 +732,26 @@ function Mt5Risk({ symbol, interval }: { symbol: string; interval: string }) {
     </div>
   );
 }
+const MT5_STATUS: Record<string, string> = {connected: "collegato", disconnected: "non collegato", unavailable: "non disponibile",
+  unsupported: "solo Windows", busy: "lettura in corso"};
 const STRATEGY_LABEL: Record<string, string> = {sma: "SMA 10/30", rsi: "RSI 14", macd: "MACD 12/26/9", bollinger: "Bollinger 20", breakout: "Breakout 20/10"};
 const DIRECTION_LABEL = {BUY: "ACQUISTO", SELL: "VENDITA", NEUTRAL: "NEUTRO"} as const;
-function Mt5Signals({ symbol, interval }: { symbol: string; interval: string }) {
+function Mt5Signals({ symbol, interval, auto = false }: { symbol: string; interval: string; auto?: boolean }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof api.mt5Signals>> | null>(null),
     [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  async function load() {
+  const load = useCallback(async () => {
     setBusy(true); setError("");
     try { setData(await api.mt5Signals(symbol, interval)); } catch (e) { setData(null); setError(message(e)); } finally { setBusy(false); }
-  }
+  }, [symbol, interval]);
+  useEffect(() => {
+    if (!auto) return;
+    const timer = window.setTimeout(() => void load(), 0);  // deferred: no state change inside the effect body
+    return () => window.clearTimeout(timer);
+  }, [auto, load]);
   const c = data?.costs ?? {};
   return (
-    <div className="risk-check">
+    <section className="panel signals-panel" aria-label="Segnali MT5">
+      <span className="eyebrow">Segnali · solo analisi</span>
       <button className="secondary" onClick={() => void load()} disabled={busy}>
         {busy ? "Calcolo in corso…" : `Segnali e costi ${symbol}`}
       </button>
@@ -767,7 +775,7 @@ function Mt5Signals({ symbol, interval }: { symbol: string; interval: string }) 
           </table>
         )}
       </>)}
-    </div>
+    </section>
   );
 }
 function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: string; interval: string }) {
@@ -811,7 +819,6 @@ function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: 
       </div>
       <p className="notice">Valuta del conto: {currency ?? "N/D"} · aggiornato {instant(account?.updated_at)} · nessun ordine può essere inviato.</p>
       {connected && <Mt5Risk symbol={symbol} interval={interval} />}
-      {connected && <Mt5Signals symbol={symbol} interval={interval} />}
     </section>
   );
 }
@@ -1155,6 +1162,34 @@ function SystemPanel({ revision }: { revision: number }) {
     </section>
   );
 }
+// Mounted only while open: hidden panels make no requests.
+function Collapsible({ title, children }: { title: string; children: () => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="panel collapsible" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>{title}</summary>
+      {open && children()}
+    </details>
+  );
+}
+// Always visible: stops the context's automation. Order submission is disabled anyway; this is the last resort.
+function EmergencyStop({ context, onDone }: { context: Context; onDone: () => void }) {
+  const [note, setNote] = useState("");
+  async function stop() {
+    setNote("Arresto in corso…");
+    try {
+      const result = await api.automation(context, "stop", crypto.randomUUID());
+      setNote(result.automation.state === "STOPPED" ? "Automazione ferma" : `Automazione ${result.automation.state}`);
+      onDone();
+    } catch (e) { setNote(`Arresto non confermato: ${message(e)}`); }
+  }
+  return (
+    <span className="emergency">
+      <button className="danger" onClick={() => void stop()} title="Ferma subito l'automazione del contesto">■ Arresto di emergenza</button>
+      {note && <small role="status">{note}</small>}
+    </span>
+  );
+}
 export default function App() {
   const [page, setPage] = useState<Page>("Panoramica"),
     [context, setContext] = useState<Context>("demo"),
@@ -1206,6 +1241,10 @@ export default function App() {
     };
     void flush();
   };
+  const contextChosen = useRef(false);
+  const contextRef = useRef(context);
+  useEffect(() => { contextRef.current = context; }, [context]);
+  const [mt5Status, setMt5Status] = useState("N/D");
   const [state, setState] = useState<State | null>(null),
     [market, setMarket] = useState<Market | null>(null),
     [proposal, setProposal] = useState<Proposal | null>(null),
@@ -1231,6 +1270,25 @@ export default function App() {
   const refresh = useCallback(() => {
     clear();
     setRevision((v) => v + 1);
+  }, [clear]);
+  // MT5 status for the header (no terminal read: /system reports the last verified state). The service attaches
+  // to MT5 by itself at start-up; once it is connected, the screen opens on MT5/XAUUSD unless the user chose a context.
+  useEffect(() => {
+    const controller = new AbortController();
+    async function poll() {
+      try {
+        const system = await api.system(controller.signal);
+        const status = system.contexts.mt5?.connection ?? "N/D";
+        setMt5Status(status);
+        if (status === "connected" && !contextChosen.current) {
+          contextChosen.current = true;
+          if (contextRef.current !== "mt5") { clear(); setSymbol("XAUUSD"); setContext("mt5"); }
+        }
+      } catch { setMt5Status("N/D"); }
+    }
+    const first = window.setTimeout(() => void poll(), 1000);  // after the page's session handshake
+    const timer = window.setInterval(() => void poll(), 5000);
+    return () => { controller.abort(); window.clearTimeout(first); window.clearInterval(timer); };
   }, [clear]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -1456,6 +1514,65 @@ export default function App() {
       </p>
     </section>
   );
+  const settingsPanel = (
+            <section className="panel settings">
+              <span className="eyebrow">Preferenze locali</span>
+              <h2>Il tuo workspace</h2>
+              <label>
+                Tema
+                <select
+                  disabled={!preferencesReady}
+                  value={theme}
+                  onChange={(e) => {const value=e.target.value; if (value === "dark" || value === "light") changePreferences({theme:value});}}
+                >
+                  <option value="dark">Scuro</option>
+                  <option value="light">Chiaro</option>
+                </select>
+              </label>
+              <label>
+                Densità del layout
+                <select
+                  disabled={!preferencesReady}
+                  value={density}
+                  onChange={(e) => {const value=e.target.value; if (value === "comfortable" || value === "compact") changePreferences({density:value});}}
+                >
+                  <option value="comfortable">Comoda</option>
+                  <option value="compact">Compatta</option>
+                </select>
+              </label>
+              <p>
+                Le sole preferenze grafiche sono salvate dal servizio locale su questo dispositivo, anche se cambia la porta. Nessuna
+                credenziale viene conservata qui.
+              </p>
+              <div className="notice">
+                <b>{automationLabel}</b>
+                <p>
+                  {state?.automation.reason ??
+                    "Questo frontend non espone percorsi di avvio o invio broker."}
+                </p>
+              </div>
+              <details>
+                <summary>Licenze e attribuzioni</summary>
+                <p>
+                  TradingView Lightweight Charts™ · Copyright (с) 2025
+                  TradingView, Inc. · Apache 2.0.
+                </p>
+                <a
+                  href="https://www.tradingview.com/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  TradingView
+                </a>{" "}
+                ·{" "}
+                <a href="/lightweight-charts-LICENSE.txt">Licenza Apache 2.0</a>{" "}
+                ·{" "}
+                <a href="/lightweight-charts-NOTICE.txt">
+                  Avviso di attribuzione
+                </a>
+              </details>
+            </section>
+  );
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">
@@ -1507,7 +1624,7 @@ export default function App() {
               <select
                 aria-label="Contesto"
                 value={context}
-                onChange={(e) => switchContext(e.target.value as Context)}
+                onChange={(e) => { contextChosen.current = true; switchContext(e.target.value as Context); }}
               >
                 {Object.entries(contexts).map(([value, label]) => (
                   <option key={value} value={value}>
@@ -1517,6 +1634,11 @@ export default function App() {
               </select>
             </label>
             <span className="readonly-label">SOLA LETTURA BROKER</span>
+            <span className={`badge ${mt5Status === "connected" ? "" : "muted"}`} title="Stato verificato dal servizio locale">
+              MT5: {MT5_STATUS[mt5Status] ?? mt5Status}
+            </span>
+            <span className="badge orders-off">Invio ordini disabilitato</span>
+            <EmergencyStop context={context} onDone={refresh} />
           </div>
         </header>
         <main id="main-content">
@@ -1621,7 +1743,9 @@ export default function App() {
               <section className="analysis-grid" aria-label="Analisi di mercato"
                 style={{"--analysis-main": `${analysisShare}fr`, "--analysis-side": `${100-analysisShare}fr`} as CSSProperties}>
                 {chart}
-                <ProposalPanel proposal={proposal} error={errors.proposal} />
+                {context === "mt5"
+                  ? <Mt5Signals symbol={symbol} interval={interval} auto={state?.connection.status === "connected"} />
+                  : <ProposalPanel proposal={proposal} error={errors.proposal} />}
               </section>
               <section className="panel">
                 <div className="panel-heading">
@@ -1643,6 +1767,15 @@ export default function App() {
                   empty="Nessuna posizione restituita dal contesto."
                 />
               </section>
+              <Collapsible title="Strategie e backtest">{() => (<>
+                <Backtesting key={`${context}/${symbol}`} context={context} symbol={symbol} />
+                <WalkForwardPanel key={`wf/${context}/${symbol}`} context={context} symbol={symbol} />
+              </>)}</Collapsible>
+              <Collapsible title="Diagnostica e connessioni">{() => (<>
+                <Connections onChanged={refresh} onConnected={switchContext} />
+                <SystemPanel revision={revision} />
+              </>)}</Collapsible>
+              <Collapsible title="Impostazioni">{() => settingsPanel}</Collapsible>
             </>
           )}
           {page === "Mercati" && chart}
@@ -1748,65 +1881,7 @@ export default function App() {
             />
           )}
           {page === "Stato sistema" && <SystemPanel revision={revision} />}
-          {page === "Impostazioni" && (
-            <section className="panel settings">
-              <span className="eyebrow">Preferenze locali</span>
-              <h2>Il tuo workspace</h2>
-              <label>
-                Tema
-                <select
-                  disabled={!preferencesReady}
-                  value={theme}
-                  onChange={(e) => {const value=e.target.value; if (value === "dark" || value === "light") changePreferences({theme:value});}}
-                >
-                  <option value="dark">Scuro</option>
-                  <option value="light">Chiaro</option>
-                </select>
-              </label>
-              <label>
-                Densità del layout
-                <select
-                  disabled={!preferencesReady}
-                  value={density}
-                  onChange={(e) => {const value=e.target.value; if (value === "comfortable" || value === "compact") changePreferences({density:value});}}
-                >
-                  <option value="comfortable">Comoda</option>
-                  <option value="compact">Compatta</option>
-                </select>
-              </label>
-              <p>
-                Le sole preferenze grafiche sono salvate dal servizio locale su questo dispositivo, anche se cambia la porta. Nessuna
-                credenziale viene conservata qui.
-              </p>
-              <div className="notice">
-                <b>{automationLabel}</b>
-                <p>
-                  {state?.automation.reason ??
-                    "Questo frontend non espone percorsi di avvio o invio broker."}
-                </p>
-              </div>
-              <details>
-                <summary>Licenze e attribuzioni</summary>
-                <p>
-                  TradingView Lightweight Charts™ · Copyright (с) 2025
-                  TradingView, Inc. · Apache 2.0.
-                </p>
-                <a
-                  href="https://www.tradingview.com/"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  TradingView
-                </a>{" "}
-                ·{" "}
-                <a href="/lightweight-charts-LICENSE.txt">Licenza Apache 2.0</a>{" "}
-                ·{" "}
-                <a href="/lightweight-charts-NOTICE.txt">
-                  Avviso di attribuzione
-                </a>
-              </details>
-            </section>
-          )}
+          {page === "Impostazioni" && settingsPanel}
           <footer>
             <span>
               Origine e timestamp sempre espliciti · N/D = dato non disponibile

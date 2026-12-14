@@ -762,6 +762,37 @@ describe("MetaTrader 5 in sola lettura", () => {
   const demoState = {api_version: "1", context: "demo", positions: [], orders: [], trades: [],
     automation: {state: "STOPPED", context: "demo"}, connection: {status: "local", reason: "Local ledger"},
     account: {cash: 10000, equity: 10000, initial_cash: 10000, currency: "USD", source: "local-simulation"}};
+  it("schermata unica: avviso ordini disabilitati e arresto di emergenza sempre visibili", async () => {
+    withRoutes({"/state?context=demo": demoState, "/automation": demoState});
+    render(<App />);
+    for (const page of ["Panoramica", "Mercati", "Backtesting", "Connessioni", "Impostazioni"]) {
+      await userEvent.click(screen.getByRole("button", { name: page }));
+      expect(screen.getByText("Invio ordini disabilitato")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Arresto di emergenza/ })).toBeInTheDocument();
+    }
+    await userEvent.click(screen.getByRole("button", { name: /Arresto di emergenza/ }));
+    await waitFor(() => expect(document.querySelector(".emergency [role=status]")?.textContent).toBe("Automazione ferma"));
+    const call = fetcher.mock.calls.find(([url, init]) => String(url).includes("/automation") && (init as RequestInit | undefined)?.method === "POST")!;
+    expect(JSON.parse(String((call[1] as RequestInit).body))).toMatchObject({context: "demo", command: "stop"});
+  });
+  it("schermata unica: pannelli a scomparsa montati solo quando aperti", async () => {
+    withRoutes({"/state?context=demo": demoState});
+    render(<App />);
+    await screen.findByText("Strategie e backtest");
+    expect(screen.queryByRole("button", { name: "Esegui backtest" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText("Strategie e backtest"));
+    expect(await screen.findByRole("button", { name: "Esegui backtest" })).toBeInTheDocument();
+  });
+  it("MT5 agganciato all'avvio dal servizio: la schermata passa da sola a MT5/XAUUSD", async () => {
+    withRoutes({"/system": {api_version: "1", status: "ready", service_version: "0.1.0", python: "3", platform: "Windows",
+      started_at: "2026-12-14T10:00:00+00:00", uptime_seconds: 3, order_submission: "disabled",
+      contexts: {mt5: {connection: "connected", ledger: "not_applicable", automation: "STOPPED"}}},
+      "/state?context=demo": demoState, "/state?context=mt5": mt5State(99.81)});
+    render(<App />);
+    await waitFor(() => expect((screen.getByLabelText("Contesto") as HTMLSelectElement).value).toBe("mt5"), {timeout: 4000});
+    expect(screen.getByText("MT5: collegato")).toBeInTheDocument();
+    await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).includes("/market?context=mt5") && String(url).includes("symbol=XAUUSD"))).toBe(true));
+  });
   it("accesso manuale Demo: invia numero, server e password una volta, poi svuota il campo", async () => {
     withRoutes({"/state?context=demo": demoState, "/state?context=mt5": mt5State(99.81), "/connections/mt5/login": mt5State(99.81)});
     render(<App />);

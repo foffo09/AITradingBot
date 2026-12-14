@@ -33,7 +33,8 @@ def main():
     assert (ui / 'index.html').is_file(), 'Build the React frontend first.'
     env = {key: value for key, value in os.environ.items()
            if not any(word in key.upper() for word in ('KEY', 'SECRET', 'TOKEN', 'PASSWORD', 'ALPACA', 'MT5'))}
-    env.update(PYTHON_DOTENV_DISABLED='1', AUTO_TRADE='false', PAPER_EXECUTION_SCOPE='disabled')
+    # No start-up MT5 attach here: a worker holding the MT5 lock would make the timing of the MT5 checks below vary.
+    env.update(PYTHON_DOTENV_DISABLED='1', AUTO_TRADE='false', PAPER_EXECUTION_SCOPE='disabled', AITB_MT5_AUTOCONNECT='0')
     with tempfile.TemporaryDirectory(prefix='aitrading-smoke-') as folder, tempfile.TemporaryFile(mode='w+t', encoding='utf-8', errors='replace') as diagnostics:
         command = [str(args.binary.resolve())] if args.binary else [sys.executable, '-m', 'src.runtime.local_service']
         child = subprocess.Popen(command + ['--port', '0', '--ui-dir', str(ui), '--data-dir', folder],
@@ -87,10 +88,24 @@ def main():
             result = request('backtest', {'context': 'demo', 'symbol': 'AAPL'})
             assert result['source'] == 'synthetic-demo' and len(result['equity']) == 200
             assert result['metrics']['total_transaction_costs'] >= 0
+            # Single screen (C): the served UI always carries the safety strip; MT5 signals never enable orders.
+            with opener.open(urllib.request.Request(origin + '/', headers={'Origin': origin}), timeout=10) as response:
+                page = response.read().decode('utf-8')
+            bundle = ''
+            for asset in re.findall(r'src="(/assets/[^"]+\.js)"', page):
+                with opener.open(urllib.request.Request(origin + asset, headers={'Origin': origin}), timeout=10) as response:
+                    bundle += response.read().decode('utf-8')
+            for text in ('Invio ordini disabilitato', 'Arresto di emergenza', 'Strategie e backtest', 'Diagnostica e connessioni'):
+                assert text in bundle, f'UI bundle without {text!r}'
+            signals = request('signals/mt5?symbol=XAUUSD&interval=1Hour')
+            assert signals['order_submission'] == 'disabled' and signals['status'] == 'unavailable' and signals['signals'] == []
+            denied('connections/mt5/login', {'login': 1, 'server': 'S', 'password': 'smoke-only'}, foreign=True)
+            denied('connections/mt5/login', {'login': 0, 'server': 'S', 'password': 'smoke-only'}, status=422)
             request('shutdown', {})
             child.wait(timeout=15)
             assert child.returncode == 0, child.returncode
-            print('HTTP SMOKE PASS: session, origin rejection, Demo fill, isolated accounts, synthetic market, NO_TRADE, backtest, shutdown.')
+            print('HTTP SMOKE PASS: session, origin rejection, Demo fill, isolated accounts, synthetic market, NO_TRADE, backtest, '
+                  'single-screen UI, MT5 signals without orders, login validation, shutdown.')
             print('No broker connection, credentials or authenticated order; disposable databases only.')
         finally:
             shutdown_child(child)

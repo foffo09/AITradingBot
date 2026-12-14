@@ -1020,3 +1020,12 @@ details.collapsible > summary { cursor: pointer; font-weight: 600; padding: 6px 
 .login-form label.inline { display: flex; align-items: center; gap: 8px; }
 table.compact { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 table.compact th, table.compact td { padding: 4px 6px; border-bottom: 1px solid var(--line, rgba(127, 127, 127, 0.25)); text-align: left; }
+
+/* Single screen: safety strip always visible in the header */
+.topbar { position: sticky; top: 0; z-index: 5; background: var(--bg); height: auto; min-height: 70px; }
+.top-controls { flex-wrap: wrap; gap: 8px; }
+.badge.orders-off { color: var(--red); border-color: var(--red); }
+.emergency { display: inline-flex; align-items: center; gap: 6px; }
+button.danger { background: var(--red); color: #fff; border: 1px solid var(--red); border-radius: 8px; padding: 6px 12px; font-weight: 700; cursor: pointer; }
+button.danger:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.signals-panel { overflow-x: auto; }
