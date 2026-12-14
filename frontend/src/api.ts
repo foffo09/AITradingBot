@@ -514,6 +514,11 @@ export const api = {
     if (typeof d.ok !== "boolean" || typeof d.reason !== "string" || d.symbol !== symbol) invalid();
     return {ok: d.ok === true, lots: d.lots === null ? null : numeric(d.lots), reason: string(d.reason), limits: object(d.limits), inputs: object(d.inputs)};
   },
+  events: async (signal?: AbortSignal) => {
+    const d = version(await request("/events", { signal }));
+    if (!["OPERARE", "PRUDENZA", "BLOCCO"].includes(d.level as string)) invalid();
+    return {level: d.level as "OPERARE" | "PRUDENZA" | "BLOCCO", reason: string(d.reason)};
+  },
   mt5Signals: async (symbol: string, interval: string) => {
     const d = version(await request(`/signals/mt5?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`, { timeoutMs: 45000 }));
     if (d.symbol !== symbol || d.order_submission !== "disabled" || !Array.isArray(d.signals) || typeof d.status !== "string") invalid();

@@ -28,7 +28,7 @@ Legenda: FATTO = fatto e provato su Mac o in CI · PARZIALE · NON FATTO · DA P
 | F1 Sicurezza backend (127.0.0.1, sessione, Host/Origin, CSP Tauri) | FATTO | `test_local_service.py`, `tauri.conf.json` |
 | F2 Limiti di frequenza | FATTO | `src/api/rate_limit.py`: login MT5 5 tentativi ogni 5 minuti, connessioni 10/min, sessione 30/min, API 600/min, risposta 429 con Retry-After; `tests/test_security_local.py` (anche: ogni route API senza sessione → 401, Host estraneo → 403, Origin estraneo → 403, token e password mai nei log) |
 | F3 Elenco librerie (scopo, versione, licenza) | FATTO | `THIRD_PARTY_NOTICES.md` con colonna Scopo, generata da `scripts/third_party_notices.py`; licenze di `keyring` e dipendenze verificate dai wheel |
-| G Semaforo eventi, progetto V2 | NON FATTO | previsti dopo A–F |
+| G Semaforo eventi, progetto V2 | FATTO | `config/eventi.json` (OPERARE/PRUDENZA/BLOCCO, eventi con orario UTC) letto da `src/risk/events.py`: BLOCCO ferma segnali e verifica rischio, PRUDENZA dimezza il rischio per operazione, file illeggibile = BLOCCO; badge "Eventi" nella barra in alto; `tests/test_events.py`; V2 solo come documento in `docs/PROGETTO_V2.md` |
 | Collaudo Windows finale | DA PROVARE SU WINDOWS | — |
 
 ## Fase 0 — analisi (9/12)

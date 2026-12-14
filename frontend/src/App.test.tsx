@@ -775,6 +775,12 @@ describe("MetaTrader 5 in sola lettura", () => {
     const call = fetcher.mock.calls.find(([url, init]) => String(url).includes("/automation") && (init as RequestInit | undefined)?.method === "POST")!;
     expect(JSON.parse(String((call[1] as RequestInit).body))).toMatchObject({context: "demo", command: "stop"});
   });
+  it("semaforo eventi sempre visibile con il motivo", async () => {
+    withRoutes({"/state?context=demo": demoState, "/events": {api_version: "1", level: "BLOCCO", reason: "BLOCCO: NFP USA until 14:00.", active: []}});
+    render(<App />);
+    const chip = await screen.findByText("Eventi: BLOCCO", {}, {timeout: 4000});
+    expect(chip.getAttribute("title")).toContain("NFP USA");
+  });
   it("schermata unica: pannelli a scomparsa montati solo quando aperti", async () => {
     withRoutes({"/state?context=demo": demoState});
     render(<App />);

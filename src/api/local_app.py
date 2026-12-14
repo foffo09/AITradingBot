@@ -35,6 +35,8 @@ from src.trading.offline_executor import OfflineExecutor, OfflineExecutionError
 from src.data import indicators
 from src.strategy.indicator_strategies import STRATEGIES
 from src.strategy.levels import LevelConfig
+from dataclasses import replace
+from src.risk.events import PRUDENCE_FACTOR, traffic_light
 from src.risk.mt5_lot import load_limits, lot_check
 from src.data.instruments import INSTRUMENTS, MT5_SYMBOLS
 from src.data.market_data import generate_demo_prices
@@ -49,7 +51,7 @@ from src.api.schemas import (
     ShutdownResponse, StateResponse, InstrumentsResponse, MarketResponse,
     TradeResponse, BacktestResponse, ProposalResponse, Preferences, PreferencesResponse,
     WalkForwardResponse, SystemResponse, WatchlistBody, WatchlistResponse, PendingTradeResponse,
-    Mt5DiagnosticsResponse, Mt5SignalsResponse, RiskCheckResponse,
+    Mt5DiagnosticsResponse, EventsResponse, Mt5SignalsResponse, RiskCheckResponse,
 )
 Positive = Annotated[float, Field(gt=0, le=1e12, strict=True, allow_inf_nan=False)]
 COOKIE = 'aitradingbot_session'
@@ -674,13 +676,22 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
                 return {**state('paper'), 'connection': {'status': 'unavailable', 'reason': 'Paper connection failed; no account values are published.'}}
             return state('paper')
 
+    @app.get('/api/v1/events', response_model=EventsResponse)
+    def events():
+        return {'api_version': '1', **traffic_light()}
+
     @app.get('/api/v1/risk/mt5', response_model=RiskCheckResponse)
     def mt5_risk(symbol: str = 'XAUUSD', interval: Interval = '1Hour'):
         """Would the owner's limits allow even the minimum lot, with a stop at 1.5 x ATR14? Read-only, no order."""
         _symbol(symbol, 'mt5')
-        limits = load_limits()
+        limits, light = load_limits(), traffic_light()
+        if light['level'] == 'PRUDENZA':
+            limits = replace(limits, per_trade=limits.per_trade * PRUDENCE_FACTOR)
         result = {'api_version': '1', 'context': 'mt5', 'symbol': symbol, 'interval': interval, 'ok': False, 'lots': None,
-                  'limits': {'per_trade': limits.per_trade, 'total_open': limits.total_open, 'daily_loss': limits.daily_loss}, 'inputs': {}}
+                  'limits': {'per_trade': limits.per_trade, 'total_open': limits.total_open, 'daily_loss': limits.daily_loss,
+                             'events_level': light['level']}, 'inputs': {}}
+        if light['level'] == 'BLOCCO':
+            return {**result, 'reason': f"Event traffic light BLOCCO: {light['reason']} No proposal can be sized."}
         with context_lock('mt5'):
             try:
                 data = mt5.market_data(symbol, interval)
@@ -698,7 +709,8 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
                                         + '): total risk cannot be known, new proposals are blocked.'}
         check = lot_check(equity=inputs['equity'], currency=inputs['currency'], stop_distance=stop, spec=inputs['spec'],
                           open_risk=inputs['open_risk'], loss_today=inputs['loss_today'], limits=limits)
-        return {**result, 'ok': check['ok'], 'lots': check['lots'], 'reason': check['reason']}
+        prudence = f" Event traffic light PRUDENZA ({light['reason']}): per-trade risk halved." if light['level'] == 'PRUDENZA' else ''
+        return {**result, 'ok': check['ok'], 'lots': check['lots'], 'reason': check['reason'] + prudence}
 
     @app.get('/api/v1/signals/mt5', response_model=Mt5SignalsResponse)
     def mt5_signals(symbol: str = 'XAUUSD', interval: Interval = '1Hour'):
@@ -740,6 +752,9 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
             return {**result, 'reason': 'MT5 server clock not verified or PC clock skewed: signals blocked.'}
         if quote is None:
             return {**result, 'reason': f'No live quote (market closed, stale feed or unstable connection): signals blocked. {quote_error}'}
+        light = traffic_light()
+        if light['level'] == 'BLOCCO':
+            return {**result, 'reason': f"Event traffic light BLOCCO: {light['reason']} Signals suspended."}
         blocked, atr, rows = signals.evaluate(data, interval, quote, now)
         if atr is not None:
             costs['atr14'] = atr
@@ -747,7 +762,8 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
             return {**result, 'reason': blocked}
         active = sum(row['direction'] != 'NEUTRAL' for row in rows)
         return {**result, 'status': 'ready', 'signals': rows,
-                'reason': f'{active} of {len(rows)} strategies signal on the last closed bar; analysis only, no order is sent.'}
+                'reason': f'{active} of {len(rows)} strategies signal on the last closed bar; analysis only, no order is sent.'
+                          + (f" Event traffic light PRUDENZA: {light['reason']}" if light['level'] == 'PRUDENZA' else '')}
 
     @app.get('/api/v1/diagnostics/mt5', response_model=Mt5DiagnosticsResponse)
     def mt5_diagnostics():

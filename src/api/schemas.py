@@ -346,6 +346,13 @@ class Mt5SignalsResponse(Versioned):
     signals: list[Mt5Signal]
 
 
+class EventsResponse(Versioned):
+    """Event traffic light from config/eventi.json: analysis input only, never an order."""
+    level: Literal['OPERARE', 'PRUDENZA', 'BLOCCO']
+    reason: str
+    active: list[Record]
+
+
 class RiskCheckResponse(Versioned):
     """Analytical lot check for MT5; never an order or an order size sent anywhere."""
     context: Literal['mt5']

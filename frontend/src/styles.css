@@ -1029,3 +1029,6 @@ table.compact th, table.compact td { padding: 4px 6px; border-bottom: 1px solid 
 button.danger { background: var(--red); color: #fff; border: 1px solid var(--red); border-radius: 8px; padding: 6px 12px; font-weight: 700; cursor: pointer; }
 button.danger:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 .signals-panel { overflow-x: auto; }
+.badge.events-operare { color: var(--green); border-color: var(--green); }
+.badge.events-prudenza { color: #d39b1f; border-color: #d39b1f; }
+.badge.events-blocco, .badge.events-nd { color: var(--red); border-color: var(--red); }

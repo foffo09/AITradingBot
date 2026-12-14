@@ -112,3 +112,22 @@ def test_a_rule_still_true_on_the_next_bar_is_not_repeated():
     closes = [2000.0 + (i % 3) for i in range(60)] + [2010.0, 2011.5, 1990.0]  # two consecutive breakouts
     _, _, rows = mt5_signals.evaluate(_bars(closes), '1Hour', QUOTE, NOW)
     assert next(row for row in rows if row['strategy'] == 'breakout')['direction'] == 'NEUTRAL'
+
+
+@pytest.mark.parametrize('level', ['BLOCCO', 'PRUDENZA'])
+def test_event_traffic_light_reaches_signals_and_risk(client, monkeypatch, level):
+    from src.api import local_app
+    light = {'level': level, 'reason': 'NFP USA until 14:00', 'active': []}
+    monkeypatch.setattr(local_app, 'traffic_light', lambda: light)
+    monkeypatch.setattr(MT5Process, 'risk_inputs', lambda self, symbol: {
+        'spec': SPEC, 'equity': 10000.0, 'currency': 'USD', 'open_risk': 0.0, 'unprotected_positions': [], 'loss_today': 0.0, 'clock': CLOCK})
+    signals = client.get('/api/v1/signals/mt5?symbol=XAUUSD&interval=1Hour').json()
+    risk = client.get('/api/v1/risk/mt5?symbol=XAUUSD&interval=1Hour').json()
+    assert client.get('/api/v1/events').json()['level'] == level
+    assert risk['limits']['events_level'] == level
+    if level == 'BLOCCO':
+        assert signals['status'] == 'blocked' and signals['signals'] == [] and 'BLOCCO' in signals['reason']
+        assert risk['ok'] is False and 'BLOCCO' in risk['reason']
+    else:
+        assert signals['status'] == 'ready' and 'PRUDENZA' in signals['reason']
+        assert risk['limits']['per_trade'] == pytest.approx(0.005) and 'halved' in risk['reason']

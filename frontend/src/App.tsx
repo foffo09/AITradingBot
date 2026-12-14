@@ -1245,6 +1245,7 @@ export default function App() {
   const contextRef = useRef(context);
   useEffect(() => { contextRef.current = context; }, [context]);
   const [mt5Status, setMt5Status] = useState("N/D");
+  const [events, setEvents] = useState<{level: string; reason: string} | null>(null);
   const [state, setState] = useState<State | null>(null),
     [market, setMarket] = useState<Market | null>(null),
     [proposal, setProposal] = useState<Proposal | null>(null),
@@ -1285,6 +1286,7 @@ export default function App() {
           if (contextRef.current !== "mt5") { clear(); setSymbol("XAUUSD"); setContext("mt5"); }
         }
       } catch { setMt5Status("N/D"); }
+      try { setEvents(await api.events(controller.signal)); } catch { setEvents(null); }
     }
     const first = window.setTimeout(() => void poll(), 1000);  // after the page's session handshake
     const timer = window.setInterval(() => void poll(), 5000);
@@ -1636,6 +1638,9 @@ export default function App() {
             <span className="readonly-label">SOLA LETTURA BROKER</span>
             <span className={`badge ${mt5Status === "connected" ? "" : "muted"}`} title="Stato verificato dal servizio locale">
               MT5: {MT5_STATUS[mt5Status] ?? mt5Status}
+            </span>
+            <span className={`badge events-${(events?.level ?? "nd").toLowerCase()}`} title={events?.reason ?? "Semaforo eventi non disponibile"}>
+              Eventi: {events?.level ?? "N/D"}
             </span>
             <span className="badge orders-off">Invio ordini disabilitato</span>
             <EmergencyStop context={context} onDone={refresh} />
