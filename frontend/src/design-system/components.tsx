@@ -9,6 +9,7 @@ export interface SidebarItem {
   id: string;
   label: string;
   icon?: ReactNode;
+  trailing?: ReactNode;
   active?: boolean;
   disabled?: boolean;
   onSelect: () => void;
@@ -16,18 +17,25 @@ export interface SidebarItem {
 
 export function Sidebar({
   brand,
+  navigationLabel,
   items,
   footer,
   ariaLabel = "Navigazione principale",
+  className,
 }: {
   brand?: ReactNode;
+  navigationLabel?: ReactNode;
   items: readonly SidebarItem[];
   footer?: ReactNode;
   ariaLabel?: string;
+  className?: string;
 }) {
   return (
-    <aside className="ds-sidebar">
+    <aside className={["ds-sidebar", className].filter(Boolean).join(" ")}>
       {brand != null && <div className="ds-sidebar__brand">{brand}</div>}
+      {navigationLabel != null && (
+        <div className="ds-sidebar__label">{navigationLabel}</div>
+      )}
       <nav className="ds-sidebar__nav" aria-label={ariaLabel}>
         {items.map((item) => (
           <button
@@ -40,6 +48,11 @@ export function Sidebar({
           >
             {item.icon != null && <span aria-hidden="true">{item.icon}</span>}
             <span>{item.label}</span>
+            {item.trailing != null && (
+              <span className="ds-sidebar__trailing" aria-hidden="true">
+                {item.trailing}
+              </span>
+            )}
           </button>
         ))}
       </nav>
@@ -157,12 +170,17 @@ export function Button({
 export function StatusBadge({
   children,
   tone = "neutral",
+  title,
 }: {
   children: ReactNode;
   tone?: "neutral" | "positive" | "warning" | "negative";
+  title?: string;
 }) {
   return (
-    <span className={`ds-status-badge ds-status-badge--${tone}`}>
+    <span
+      className={`ds-status-badge ds-status-badge--${tone}`}
+      title={title}
+    >
       {children}
     </span>
   );
@@ -174,7 +192,7 @@ export function CollapsiblePanel({
   defaultOpen = false,
 }: {
   title: ReactNode;
-  children: ReactNode;
+  children: ReactNode | (() => ReactNode);
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -186,7 +204,11 @@ export function CollapsiblePanel({
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="ds-collapsible__summary">{title}</summary>
-      <div className="ds-collapsible__content">{children}</div>
+      {open && (
+        <div className="ds-collapsible__content">
+          {typeof children === "function" ? children() : children}
+        </div>
+      )}
     </details>
   );
 }
@@ -195,13 +217,18 @@ export function SafetyBar({
   start,
   end,
   ariaLabel = "Informazioni di sicurezza",
+  className,
 }: {
   start: ReactNode;
   end?: ReactNode;
   ariaLabel?: string;
+  className?: string;
 }) {
   return (
-    <aside className="ds-safety-bar" aria-label={ariaLabel}>
+    <aside
+      className={["ds-safety-bar", className].filter(Boolean).join(" ")}
+      aria-label={ariaLabel}
+    >
       <div className="ds-safety-bar__start">{start}</div>
       {end != null && <div className="ds-safety-bar__end">{end}</div>}
     </aside>

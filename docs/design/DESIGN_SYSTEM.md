@@ -43,6 +43,8 @@ I componenti ricevono contenuti già formattati dal chiamante: non applicano
 formule, valute o fallback numerici. `DataTable` distingue `rows={undefined}`
 (fonte non disponibile) da un array vuoto; chi lo usa fornisce il messaggio
 adeguato in entrambi i casi. I pulsanti non hanno azioni applicative predefinite.
+`CollapsiblePanel` accetta anche una funzione come contenuto e la invoca solo
+quando il pannello viene aperto, per differire il montaggio dei contenuti.
 
 Per una palette o una spaziatura diversa si possono sovrascrivere le variabili
 `--ds-*` nel tema del progetto ospite. Le classi sono prefissate `ds-` per

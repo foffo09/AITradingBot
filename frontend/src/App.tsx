@@ -27,6 +27,17 @@ import {
 } from "./api";
 import { instant, money, number, text, price } from "./format";
 import MarketChart from "./MarketChart";
+import {
+  Button,
+  CollapsiblePanel,
+  DataTable as DesignDataTable,
+  MetricCard,
+  SafetyBar,
+  Sidebar,
+  StatusBadge,
+  type DataTableColumn,
+  type SidebarItem,
+} from "./design-system";
 const contexts: Record<Context, string> = {
   demo: "Demo",
   simulation: "Simulazione",
@@ -89,6 +100,7 @@ function Metric({
   unit,
   currency,
   caption,
+  missingReason = "valore assente o non valido nel dato ricevuto",
 }: {
   label: string;
   value: unknown;
@@ -96,13 +108,20 @@ function Metric({
   /** Account currency (ISO code): amounts are formatted as money, never converted. */
   currency?: string;
   caption?: string;
+  missingReason?: string;
 }) {
+  const formattedValue =
+    currency === undefined ? number(value, unit) : money(value, currency);
   return (
-    <article className="metric">
-      <span className="eyebrow">{label}</span>
-      <strong>{currency === undefined ? number(value, unit) : money(value, currency)}</strong>
-      <small>{caption ?? "Fonte: snapshot del contesto"}</small>
-    </article>
+    <MetricCard
+      label={label}
+      value={formattedValue}
+      description={
+        formattedValue === "N/D" && missingReason
+          ? `N/D · ${missingReason}${caption ? ` · ${caption}` : ""}`
+          : caption ?? "Fonte: snapshot del contesto"
+      }
+    />
   );
 }
 const columnAliases: Record<string, string[]> = {
@@ -117,50 +136,42 @@ function DataTable({
   rows,
   columns,
   empty,
+  label,
 }: {
   rows: RecordData[] | undefined;
   columns: [string, string][];
   empty: string;
+  label?: string;
 }) {
+  const designColumns: DataTableColumn<RecordData>[] = columns.map(
+    ([key, header]) => ({
+      key,
+      header,
+      render: (row) =>
+        /timestamp|_at$/.test(key)
+          ? instant(row[key])
+          : text(
+              row[key] ??
+                columnAliases[key]
+                  ?.map((alias) => row[alias])
+                  .find((value) => value !== null && value !== undefined),
+            ),
+    }),
+  );
+
   return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            {columns.map(([key, label]) => (
-              <th key={key} scope="col">
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows?.map((row, i) => (
-            <tr key={i}>
-              {columns.map(([key]) => (
-                <td key={key}>
-                  {/timestamp|_at$/.test(key)
-                    ? instant(row[key])
-                    : text(
-                        row[key] ??
-                          columnAliases[key]
-                            ?.map((alias) => row[alias])
-                            .find(
-                              (value) => value !== null && value !== undefined,
-                            ),
-                      )}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {!rows?.length && (
-        <p className="empty">
-          {rows ? empty : "N/D · Snapshot non disponibile."}
-        </p>
-      )}
-    </div>
+    <DesignDataTable
+      label={label ?? columns.map(([, header]) => header).join(" · ")}
+      rows={rows}
+      columns={designColumns}
+      getRowKey={(row, index) =>
+        typeof row.id === "string" || typeof row.id === "number"
+          ? String(row.id)
+          : String(index)
+      }
+      emptyMessage={empty}
+      unavailableMessage="N/D · Snapshot non disponibile."
+    />
   );
 }
 function ProposalPanel({
@@ -783,6 +794,18 @@ function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: 
   const account = state?.account;
   const connected = state?.connection.status === "connected";
   const currency = typeof account?.currency === "string" ? account.currency : undefined;
+  const serverName =
+    typeof account?.server === "string" && account.server.trim()
+      ? account.server
+      : null;
+  const brokerName =
+    typeof account?.company === "string" && account.company.trim()
+      ? account.company
+      : null;
+  const tradeMode =
+    typeof account?.trade_mode === "string" && account.trade_mode.trim()
+      ? account.trade_mode
+      : null;
   // EUR display value: only from the broker's own fresh EUR<ccy> rate (backend), never a guessed one.
   const conversion = account?.eur_conversion && typeof account.eur_conversion === "object" ? account.eur_conversion as RecordData : null;
   const rate = typeof conversion?.rate === "number" && conversion.rate > 0 ? conversion.rate : null;
@@ -806,9 +829,35 @@ function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: 
         </p>
       )}
       <div className="metrics">
-        <Metric label="Server" value={null} caption={typeof account?.server === "string" ? account.server : "N/D"} />
-        <Metric label="Broker" value={null} caption={typeof account?.company === "string" ? account.company : "N/D"} />
-        <Metric label="Tipo conto" value={null} caption={account?.trade_mode === "demo" ? "Demo (verificato dal terminale)" : "N/D"} />
+        <MetricCard
+          label="Server"
+          value={serverName ?? "N/D"}
+          description={
+            serverName
+              ? "Dato restituito dal terminale MT5"
+              : "N/D · server non restituito dal terminale MT5"
+          }
+        />
+        <MetricCard
+          label="Broker"
+          value={brokerName ?? "N/D"}
+          description={
+            brokerName
+              ? "Dato restituito dal terminale MT5"
+              : "N/D · broker non restituito dal terminale MT5"
+          }
+        />
+        <MetricCard
+          label="Tipo conto"
+          value="N/D"
+          description={
+            tradeMode === "demo"
+              ? "Demo (verificato dal terminale)"
+              : tradeMode
+                ? "N/D · modalità conto non verificata come Demo dal terminale MT5"
+                : "N/D · modalità conto non restituita dal terminale MT5"
+          }
+        />
         <Metric label="Balance" value={account?.balance ?? account?.cash} currency={currency ?? ""} caption={inEur(account?.balance ?? account?.cash)} />
         <Metric label="Equity" value={account?.equity} currency={currency ?? ""} caption={inEur(account?.equity)} />
         <Metric label="Profitto" value={account?.profit} currency={currency ?? ""} caption="Posizioni aperte" />
@@ -1165,12 +1214,8 @@ function SystemPanel({ revision }: { revision: number }) {
 }
 // Mounted only while open: hidden panels make no requests.
 function Collapsible({ title, children }: { title: string; children: () => ReactNode }) {
-  const [open, setOpen] = useState(false);
   return (
-    <details className="panel collapsible" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>{title}</summary>
-      {open && children()}
-    </details>
+    <CollapsiblePanel title={title}>{children}</CollapsiblePanel>
   );
 }
 // Always visible: stops the context's automation. Order submission is disabled anyway; this is the last resort.
@@ -1390,6 +1435,11 @@ export default function App() {
       : offline
         ? "USD"
         : "valuta N/D";
+  const accountMissingReason = !state
+    ? "snapshot non disponibile dal servizio locale"
+    : !account
+      ? "conto non restituito dal contesto"
+      : "campo assente o non numerico nel dato del conto";
   const priceCurrency = context === "mt5" ? "valuta strumento N/D" : "USD";
   const volumeUnit = context === "mt5" ? "tick" : "unità";
   const proposalExpiry = typeof proposal?.expires_at === "string" ? Date.parse(proposal.expires_at) : NaN;
@@ -1581,71 +1631,95 @@ export default function App() {
       <a className="skip-link" href="#main-content">
         Vai al contenuto
       </a>
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark">AI</span>
-          <div>
-            TradingBot<small>TERMINALE ANALITICO</small>
+      <Sidebar
+        brand={
+          <div className="brand">
+            <span className="brand-mark">AI</span>
+            <div>
+              TradingBot<small>TERMINALE ANALITICO</small>
+            </div>
           </div>
-        </div>
-        <span className="nav-caption">WORKSPACE</span>
-        <nav aria-label="Navigazione principale">
-          {pages.map((name, i) => (
-            <button
-              key={name}
-              className={page === name ? "nav-item active" : "nav-item"}
-              aria-current={page === name ? "page" : undefined}
-              onClick={() => setPage(name)}
-            >
-              <span aria-hidden="true">{icons[i]}</span>
-              {name}
-              {name === "Segnali" && <i className="nav-dot" />}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="status-line">
-            <i className="status-dot" />
-            {automationLabel}
+        }
+        navigationLabel="WORKSPACE"
+        items={pages.map(
+          (name, index): SidebarItem => ({
+            id: name,
+            label: name,
+            icon: icons[index],
+            trailing:
+              name === "Segnali" ? <i className="nav-dot" /> : undefined,
+            active: page === name,
+            onSelect: () => setPage(name),
+          }),
+        )}
+        footer={
+          <div className="sidebar-bottom">
+            <div className="status-line">
+              <i className="status-dot" />
+              {automationLabel}
+            </div>
+            <p>
+              Modalità dry-run; nessun invio broker.
+              <br />
+              Analisi e contabilità separate.
+            </p>
+            <span className="version">AITradingBot · React / Tauri 2</span>
           </div>
-          <p>
-            Modalità dry-run; nessun invio broker.
-            <br />
-            Analisi e contabilità separate.
-          </p>
-          <span className="version">AITradingBot · React / Tauri 2</span>
-        </div>
-      </aside>
+        }
+      />
       <div className="workspace">
         <header className="topbar">
           <div className="breadcrumb">
             Workspace <span>/</span> <b>{page}</b>
           </div>
-          <div className="top-controls">
-            <label className="context-label">
-              Contesto
-              <select
-                aria-label="Contesto"
-                value={context}
-                onChange={(e) => { contextChosen.current = true; switchContext(e.target.value as Context); }}
-              >
-                {Object.entries(contexts).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span className="readonly-label">SOLA LETTURA BROKER</span>
-            <span className={`badge ${mt5Status === "connected" ? "" : "muted"}`} title="Stato verificato dal servizio locale">
-              MT5: {MT5_STATUS[mt5Status] ?? mt5Status}
-            </span>
-            <span className={`badge events-${(events?.level ?? "nd").toLowerCase()}`} title={events?.reason ?? "Semaforo eventi non disponibile"}>
-              Eventi: {events?.level ?? "N/D"}
-            </span>
-            <span className="badge orders-off">Invio ordini disabilitato</span>
-            <EmergencyStop context={context} onDone={refresh} />
-          </div>
+          <SafetyBar
+            ariaLabel="Stato e sicurezza dell'applicazione"
+            className="top-controls"
+            start={
+              <>
+                <label className="context-label">
+                  Contesto
+                  <select
+                    aria-label="Contesto"
+                    value={context}
+                    onChange={(e) => {
+                      contextChosen.current = true;
+                      switchContext(e.target.value as Context);
+                    }}
+                  >
+                    {Object.entries(contexts).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="readonly-label">SOLA LETTURA BROKER</span>
+                <StatusBadge
+                  tone={mt5Status === "connected" ? "positive" : "neutral"}
+                  title="Stato verificato dal servizio locale"
+                >
+                  MT5: {MT5_STATUS[mt5Status] ?? mt5Status}
+                </StatusBadge>
+                <StatusBadge
+                  tone={
+                    events?.level === "OPERARE"
+                      ? "positive"
+                      : events?.level === "PRUDENZA"
+                        ? "warning"
+                        : "negative"
+                  }
+                  title={events?.reason ?? "Semaforo eventi non disponibile"}
+                >
+                  Eventi: {events?.level ?? "N/D"}
+                </StatusBadge>
+                <StatusBadge tone="negative">
+                  Invio ordini disabilitato
+                </StatusBadge>
+              </>
+            }
+            end={<EmergencyStop context={context} onDone={refresh} />}
+          />
         </header>
         <main id="main-content">
           <div className="page-heading">
@@ -1661,9 +1735,9 @@ export default function App() {
                   : "Workspace analitico · nessuna autorizzazione implicita a operare."}
               </p>
             </div>
-            <button className="secondary" onClick={refresh} disabled={loading}>
+            <Button variant="secondary" onClick={refresh} disabled={loading}>
               {loading ? "Aggiornamento…" : "↻ Aggiorna dati"}
-            </button>
+            </Button>
           </div>
           <div className={`environment-strip ${offline ? "synthetic" : ""}`}>
             <span className="status-dot" />
@@ -1691,9 +1765,9 @@ export default function App() {
               {offline && state && !state.account && (
                 <div className="notice first-run">
                   Nessun conto virtuale in {contexts[context]}: i valori restano N/D finché non lo crei.
-                  <button className="primary" onClick={() => setPage("Portafoglio")}>
+                  <Button variant="primary" onClick={() => setPage("Portafoglio")}>
                     Crea conto virtuale →
-                  </button>
+                  </Button>
                 </div>
               )}
               {context === "mt5" ? <Mt5Account state={state} symbol={symbol} interval={interval} /> : (<>
@@ -1703,12 +1777,14 @@ export default function App() {
                   value={account?.equity}
                   currency={accountCurrency}
                   caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
+                  missingReason={accountMissingReason}
                 />
                 <Metric
                   label="Liquidità"
                   value={account?.cash}
                   currency={accountCurrency}
                   caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
+                  missingReason={accountMissingReason}
                 />
                 <Metric
                   label="Capitale iniziale"
@@ -1719,20 +1795,22 @@ export default function App() {
                       ? "Fonte: ledger virtuale del contesto"
                       : "Solo se fornito dal conto verificato"
                   }
+                  missingReason={accountMissingReason}
                 />
                 <Metric
                   label="P/L realizzato"
                   value={account?.realized_pnl}
                   currency={accountCurrency}
+                  missingReason={accountMissingReason}
                 />
               </div>
               <div className="metrics">
-                <Metric label="P/L cumulativo netto stimato" value={account?.total_pnl} currency={accountCurrency} />
-                <Metric label="P/L realizzato giornaliero" value={account?.daily_realized_pnl} currency={accountCurrency} caption={`Giorno ${text(account?.pnl_day)} · ${text(account?.pnl_timezone)} · ledger`} />
-                <Metric label="Esposizione long" value={account?.market_value} currency={accountCurrency} caption="Valorizzazione mark del ledger; disponibile solo se fornita" />
-                <Metric label="Commissioni sostenute" value={account?.fees} currency={accountCurrency} />
-                <Metric label="Slippage sostenuto" value={account?.slippage} currency={accountCurrency} />
-                <Metric label="Spread sostenuto" value={account?.spread} currency={accountCurrency} />
+                <Metric label="P/L cumulativo netto stimato" value={account?.total_pnl} currency={accountCurrency} missingReason={accountMissingReason} />
+                <Metric label="P/L realizzato giornaliero" value={account?.daily_realized_pnl} currency={accountCurrency} caption={`Giorno ${text(account?.pnl_day)} · ${text(account?.pnl_timezone)} · ledger`} missingReason={accountMissingReason} />
+                <Metric label="Esposizione long" value={account?.market_value} currency={accountCurrency} caption="Valorizzazione mark del ledger; disponibile solo se fornita" missingReason={accountMissingReason} />
+                <Metric label="Commissioni sostenute" value={account?.fees} currency={accountCurrency} missingReason={accountMissingReason} />
+                <Metric label="Slippage sostenuto" value={account?.slippage} currency={accountCurrency} missingReason={accountMissingReason} />
+                <Metric label="Spread sostenuto" value={account?.spread} currency={accountCurrency} missingReason={accountMissingReason} />
               </div>
               </>)}
               <div className="analysis-layout">
@@ -1764,6 +1842,7 @@ export default function App() {
                   </button>
                 </div>
                 <DataTable
+                  label="Posizioni del contesto"
                   rows={state?.positions}
                   columns={positionColumns(
                     priceCurrency,

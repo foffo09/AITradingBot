@@ -77,6 +77,9 @@ describe("terminale senza dati inventati", () => {
       await screen.findByText("Paper non configurato"),
     ).toBeInTheDocument();
     expect(screen.getAllByText("N/D").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/N\/D · conto non restituito dal contesto/).length,
+    ).toBeGreaterThan(0);
     expect(screen.getAllByText(/Automazione ferma/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Dati sintetici dichiarati/)).toBeInTheDocument();
     expect(

@@ -1,22 +1,16 @@
 :root {
-  font-family:
-    Inter,
-    ui-sans-serif,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
-  color-scheme: dark;
-  --bg: #0b111d;
-  --surface: #121a29;
-  --surface-2: #172133;
-  --line: #253047;
-  --text: #e7edf8;
-  --muted: #8e9bb1;
-  --accent: #a398ff;
-  --accent-bg: #292649;
-  --green: #35c6a4;
-  --red: #f3778d;
+  font-family: var(--ds-font-family);
+  color-scheme: light;
+  --bg: var(--ds-color-background);
+  --surface: var(--ds-color-surface);
+  --surface-2: var(--ds-color-surface-muted);
+  --line: var(--ds-color-border);
+  --text: var(--ds-color-text);
+  --muted: var(--ds-color-text-muted);
+  --accent: var(--ds-color-accent);
+  --accent-bg: var(--ds-color-accent-muted);
+  --green: var(--ds-color-positive);
+  --red: var(--ds-color-negative);
   --padding: 24px;
   background: var(--bg);
   color: var(--text);
@@ -26,16 +20,9 @@
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f2f5fa;
-  --surface: #fff;
-  --surface-2: #f7f9fc;
-  --line: #dce3ee;
-  --text: #182336;
-  --muted: #5a6b84;
-  --accent: #6455d4;
-  --accent-bg: #ede9ff;
-  --green: #16816a;
-  --red: #b84460;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 :root[data-density="compact"] {
   --padding: 16px;
@@ -127,18 +114,48 @@ small {
   display: flex;
   min-height: 100vh;
 }
-.sidebar {
+.app-shell > .ds-sidebar {
+  position: fixed;
+  z-index: 3;
   width: 226px;
-  flex-shrink: 0;
-  background: #101724;
-  border-right: 1px solid var(--line);
+  height: 100dvh;
+  min-height: 0;
+  flex: 0 0 226px;
+  gap: 0;
   padding: 30px 16px 18px;
+  color: var(--text);
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+.app-shell > .ds-sidebar .ds-sidebar__brand {
+  padding: 0;
+}
+.app-shell > .ds-sidebar .ds-sidebar__label {
+  padding: 0 15px 16px;
+  font-size: 9px;
+  letter-spacing: 1.8px;
+}
+.app-shell > .ds-sidebar .ds-sidebar__nav {
   display: flex;
   flex-direction: column;
-  position: fixed;
-  height: 100dvh;
-  z-index: 3;
-  color: #e7edf8;
+  gap: 5px;
+}
+.app-shell > .ds-sidebar .ds-sidebar__item {
+  gap: 13px;
+  padding: 12px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.app-shell > .ds-sidebar .ds-sidebar__item > span:first-child {
+  width: 19px;
+  font-size: 19px;
+  text-align: center;
+}
+.app-shell > .ds-sidebar .ds-sidebar__item:hover,
+.app-shell > .ds-sidebar .ds-sidebar__item[aria-current="page"] {
+  color: var(--accent);
+  background: var(--accent-bg);
 }
 .brand {
   display: flex;
@@ -169,38 +186,6 @@ small {
   letter-spacing: -1px;
   box-shadow: 0 5px 22px #8473e625;
 }
-.nav-caption {
-  font-size: 9px;
-  letter-spacing: 1.8px;
-  color: #71809b;
-  padding: 0 15px 16px;
-}
-.sidebar nav {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.nav-item {
-  border: 0;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 12px 16px;
-  text-align: left;
-  color: #94a2ba;
-  font-size: 12px;
-  font-weight: 500;
-}
-.nav-item > span {
-  font-size: 19px;
-  width: 19px;
-  text-align: center;
-}
-.nav-item.active {
-  color: #c4baff;
-  background: #282642;
-}
 .nav-dot {
   width: 5px;
   height: 5px;
@@ -211,10 +196,10 @@ small {
 .sidebar-bottom {
   margin-top: auto;
   padding: 30px 14px 0;
-  border-top: 1px solid #253047;
+  border-top: 1px solid var(--line);
 }
 .sidebar-bottom p {
-  color: #8795ac;
+  color: var(--muted);
   font-size: 10px;
   line-height: 1.8;
   margin-top: 10px;
@@ -235,7 +220,7 @@ small {
 }
 .version {
   font-size: 9px;
-  color: #65738d;
+  color: var(--muted);
   display: block;
   margin-top: 22px;
 }
@@ -243,6 +228,26 @@ small {
   margin-left: 226px;
   width: calc(100% - 226px);
   min-width: 0;
+}
+.topbar .ds-safety-bar {
+  position: static;
+  z-index: auto;
+  min-height: 0;
+  flex: 1;
+  gap: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.topbar .ds-safety-bar__start {
+  flex: 1;
+  justify-content: flex-end;
+  gap: 20px;
+}
+.topbar .ds-safety-bar__end {
+  flex: 0 0 auto;
+  margin-left: 20px;
 }
 .topbar {
   height: 70px;
@@ -360,25 +365,24 @@ main {
   gap: 16px;
   margin-bottom: 22px;
 }
-.metric {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 9px;
+.metrics .ds-metric-card {
   padding: 20px;
-  min-width: 0;
 }
-.metric strong {
-  display: block;
+.ds-metric-card__value {
   font-size: 24px;
   font-weight: 550;
   letter-spacing: -0.9px;
-  white-space: nowrap;
   margin: 16px 0 12px;
 }
-.metric small {
-  display: block;
+.ds-metric-card__description {
   font-size: 9px;
   line-height: 1.5;
+}
+.ds-collapsible {
+  margin-bottom: 22px;
+}
+.ds-data-table {
+  white-space: normal;
 }
 .panel {
   background: var(--surface);
@@ -739,8 +743,9 @@ footer {
 }
 @media (max-width: 1200px) {
   .analysis-layout { display: none; }
-  .sidebar {
+  .app-shell > .ds-sidebar {
     width: 190px;
+    flex-basis: 190px;
   }
   .workspace {
     margin-left: 190px;
@@ -753,7 +758,7 @@ footer {
   .brand-mark {
     width: 32px;
   }
-  .sidebar .nav-item {
+  .app-shell > .ds-sidebar .ds-sidebar__item {
     padding: 12px;
   }
   .analysis-grid {
@@ -764,10 +769,10 @@ footer {
     grid-template-columns: 1fr 1fr;
     gap: 0 24px;
   }
-  .metric {
+  .metrics .ds-metric-card {
     padding: 16px;
   }
-  .metric strong {
+  .ds-metric-card__value {
     font-size: 21px;
   }
   main {
@@ -781,10 +786,12 @@ footer {
   }
 }
 @media (max-width: 760px) {
-  .sidebar {
+  .app-shell > .ds-sidebar {
     position: static;
     width: 100%;
     height: auto;
+    min-height: auto;
+    flex-basis: auto;
     padding: 16px 14px 10px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
@@ -802,23 +809,24 @@ footer {
   .brand small {
     font-size: 7px;
   }
-  .sidebar .nav-caption,
-  .sidebar-bottom {
+  .app-shell > .ds-sidebar .ds-sidebar__label,
+  .app-shell > .ds-sidebar .ds-sidebar__footer {
     display: none;
   }
-  .sidebar nav {
+  .app-shell > .ds-sidebar .ds-sidebar__nav {
     flex-direction: row;
     overflow-x: auto;
     gap: 5px;
     padding-bottom: 5px;
   }
-  .nav-item {
+  .app-shell > .ds-sidebar .ds-sidebar__item {
+    width: auto;
     white-space: nowrap;
     font-size: 11px;
     gap: 7px;
     flex-shrink: 0;
   }
-  .nav-item > span {
+  .app-shell > .ds-sidebar .ds-sidebar__item > span:first-child {
     font-size: 14px;
   }
   .nav-dot {
@@ -836,6 +844,18 @@ footer {
   }
   .top-controls {
     gap: 8px;
+  }
+  .topbar .ds-safety-bar {
+    align-items: center;
+    flex-direction: row;
+  }
+  .topbar .ds-safety-bar__start {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .topbar .ds-safety-bar__end {
+    margin-left: auto;
   }
   .breadcrumb {
     font-size: 10px;

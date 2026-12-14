@@ -79,6 +79,20 @@ describe("componenti base del design system", () => {
     expect(screen.getByRole("status")).toHaveTextContent("No rows");
   });
 
+  it("monta il contenuto differito del pannello solo quando viene aperto", async () => {
+    const renderContent = vi.fn(() => <p>Deferred content</p>);
+    render(
+      <CollapsiblePanel title="More">
+        {renderContent}
+      </CollapsiblePanel>,
+    );
+
+    expect(renderContent).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("More"));
+    expect(await screen.findByText("Deferred content")).toBeVisible();
+    expect(renderContent).toHaveBeenCalled();
+  });
+
   it("mantiene semantica nativa per pannello, barra e pulsante", () => {
     const onClick = vi.fn();
     render(

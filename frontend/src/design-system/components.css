@@ -23,6 +23,14 @@
   gap: var(--ds-space-1);
 }
 
+.ds-sidebar__label {
+  padding: 0 var(--ds-space-3);
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
 .ds-sidebar__item {
   display: flex;
   align-items: center;
@@ -47,6 +55,11 @@
 .ds-sidebar__item:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.ds-sidebar__trailing {
+  display: inline-flex;
+  margin-left: auto;
 }
 
 .ds-sidebar__footer {
