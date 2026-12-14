@@ -14,7 +14,7 @@ Legenda: FATTO = fatto e provato su Mac o in CI · PARZIALE · NON FATTO · DA P
 | A2 W1 e MN1 | FATTO · confermato su Windows l'11/12 (W1 0,61 s, MN1 0,03 s) | primo scaricamento oltre 30 s (30,25 s) gestito: stato "scaricamento storico in corso", riconnessione automatica, al massimo 3 tentativi, nessuna candela inventata (`test_history_download_timeout_reports_loading…`) |
 | A3 Riconnessione dopo timeout, diagnostica su tutti i timeframe | FATTO su Mac · DA PROVARE SU WINDOWS | `needs_reconnect`, ciclo su 9 timeframe isolati |
 | A4 Messaggi distinti | FATTO | fasi `platform`/`import`/`terminal_not_running`/`initialize`/`terminal_info`/`account`; codici MT5 −6, −10001…−10005 con il passo da fare; mercato chiuso o feed fermo; storico e dati non validi |
-| A5 Ora legale nello storico | PARZIALE | non correggibile senza le regole del fuso del broker; segnalato sotto il grafico e in `docs/MT5_TIME.md` |
+| A5 Ora legale nello storico | LIMITE NOTO | non correggibile senza le regole del fuso del broker; segnalato sotto il grafico e in `docs/MT5_TIME.md` |
 | B1 Avvio con un clic e aggancio automatico | PARZIALE | launcher e app desktop avviano il backend; l'aggancio a MT5 richiede ancora "Verifica MetaTrader 5" |
 | B2 Login manuale solo Demo, keyring facoltativo | NON FATTO | — |
 | C Schermata unica | PARZIALE | React/FastAPI/Tauri senza Streamlit; oggi più pagine, non una schermata unica con pannelli a scomparsa |

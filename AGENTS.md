@@ -1,5 +1,6 @@
 # Istruzioni per AITradingBot
 
+- Leggi CONTRATTO_V1.md a ogni ripartenza ed eseguilo.
 - Leggi `docs/WORKLOG.md`, `docs/DECISIONI_TECNICHE.md` e `docs/REVIEW_QUALITA_E_ROADMAP.md` prima di intervenire. La guida è `docs/GUIDA_COMPLETA_PROGETTO.md`; i test sono mappati in `docs/MATRICE_TEST.md`.
 - Verifica root Git, branch, status, diff e file non tracciati. Non equiparare checkout macOS e Windows. Conserva le modifiche preesistenti e descrivi separatamente quelle nuove.
 - Non aprire o copiare file di credenziali, non esporre segreti o dati personali. Non aprire database personali: usa schemi nel codice e database temporanei nei test.

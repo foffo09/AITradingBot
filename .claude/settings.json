@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": ["Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(git push --force-with-lease:*)",
+      "Bash(git push origin --delete:*)", "Bash(git branch -D:*)", "Bash(gh pr merge:*)",
+      "Bash(gh repo delete:*)", "Read(./.env)"]
+  },
+  "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/continua_v1.py\""}]}]}
+}
