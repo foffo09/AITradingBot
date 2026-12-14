@@ -102,6 +102,8 @@ def test_connecting_and_reading_mt5_leaves_automation_stopped_and_execution_disa
 
 @pytest.mark.parametrize('clock,blocked', [({'offset_s': 3600, 'residual_s': 235.0, 'symbol': 'XAUUSD', 'measured_at': 'x'}, 'clock skew +235 s'),
                                            (None, 'not calibrated'),
+                                           ({'offset_s': 7200, 'residual_s': 0.0, 'symbol': 'XAUUSD', 'measured_at': '2026-12-11T10:00:00+00:00',
+                                             'server': 'S', 'verified': False}, 'not verified'),
                                            ({'offset_s': 3600, 'residual_s': 4.0, 'symbol': 'XAUUSD', 'measured_at': 'x'}, None)])
 def test_mt5_signals_are_blocked_while_the_clock_is_skewed_or_uncalibrated(app, monkeypatch, clock, blocked):
     c, _ = app
@@ -150,3 +152,18 @@ def test_mt5_risk_endpoint_applies_the_owner_limits_and_explains(app, monkeypatc
     assert body['limits'] == {'per_trade': 0.01, 'total_open': 0.03, 'daily_loss': 0.03}
     assert body['inputs']['stop_distance'] == pytest.approx(6.0)
     assert c.get('/api/v1/state?context=mt5').json()['automation']['state'] == 'STOPPED'
+
+
+def test_closed_market_shows_bars_with_the_stored_offset_and_says_so(app, monkeypatch):
+    c, _ = app
+
+    def bars(self, symbol, interval):
+        data = _bars()
+        data.attrs['clock'] = {'offset_s': 7200, 'residual_s': 0.0, 'symbol': 'XAUUSD', 'measured_at': '2026-12-11T10:00:00+00:00',
+                               'server': 'S', 'verified': False}
+        return data
+    monkeypatch.setattr(MT5Process, 'market_data', bars)
+    monkeypatch.setattr(MT5Process, 'latest_quote', lambda self, symbol: (_ for _ in ()).throw(MT5ReadError('no tick', status='stale')))
+    market = c.get('/api/v1/market?context=mt5&symbol=XAUUSD&interval=1Hour').json()
+    assert market['status'] == 'ready' and market['bars'] and 'not verified' in market['reason']
+    assert market['metadata']['clock']['verified'] is False

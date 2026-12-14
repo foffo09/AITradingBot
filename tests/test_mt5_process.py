@@ -475,3 +475,29 @@ def test_diagnostics_do_not_reveal_the_user_profile(monkeypatch):
     assert 'someone' not in _private_path('/Users/someone/.venv/python')
     assert _private_path('C:/Python311/python.exe') == 'C:/Python311/python.exe'
     assert _private_path(None) is None
+
+
+def test_only_a_verified_clock_is_stored_for_the_next_connect(tmp_path, monkeypatch):
+    """Market closed after a restart: the worker gets the last offset measured on this server, never a guess."""
+    from src.broker import mt5_process
+    clock_file = tmp_path / 'mt5_clock.json'
+    process = mt5_process.MT5Process(clock_file=clock_file)
+    sent = []
+    clock = {'offset_s': 7200, 'residual_s': -0.1, 'symbol': 'XAUUSD', 'measured_at': '2026-12-11T10:00:00+00:00',
+             'server': 'TenTrade-Server', 'verified': True}
+
+    def request(operation, *args, **kwargs):
+        sent.append((operation, args))
+        frame = pd.DataFrame({'close': [1.0]})
+        frame.attrs['clock'] = clock
+        return frame
+    monkeypatch.setattr(process, '_request', request)
+    process.market_data('XAUUSD', '1Hour')
+    assert process._load_clock() == {key: clock[key] for key in ('offset_s', 'residual_s', 'symbol', 'measured_at', 'server')}
+    process.market_data('XAUUSD', '1Hour')
+    clock = {**clock, 'verified': False, 'measured_at': '2026-12-20T10:00:00+00:00'}
+    process.market_data('XAUUSD', '1Hour')
+    assert process._load_clock()['measured_at'] == '2026-12-11T10:00:00+00:00', 'an unverified clock is never stored'
+    clock_file.write_text('not json', encoding='utf-8')
+    assert process._load_clock() is None
+    assert mt5_process.MT5Process()._load_clock() is None

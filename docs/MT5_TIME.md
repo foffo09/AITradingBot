@@ -77,3 +77,15 @@ La diagnostica prova comunque tutti i 9 timeframe.
 - la soglia configurabile.
 
 `tests/test_mt5_dashboard_path.py` verifica che i segnali vengano bloccati via API.
+
+## Mercato chiuso (fine settimana, festivi) — 14/12/2026
+
+Senza tick nuovi l'ora del server non si può misurare. Prima il grafico restava vuoto (collaudo del 12/12, sabato). Ora:
+
+1. **Simbolo aperto 24 ore su 24.** Se nessun simbolo visibile in Market Watch avanza, l'app prova fino a 3 simboli crypto del broker (nomi che iniziano con `BTC` o `ETH`): li aggiunge a Market Watch (non è un'operazione di trading) e misura l'offset dai loro tick. Se avanzano, l'orologio è **verificato** come a mercato aperto.
+2. **Ultimo offset misurato.** Altrimenti l'app riusa l'ultimo offset misurato da tick live **sullo stesso server**, salvato in `mt5_clock.json` nella cartella dati (offset, residuo, simbolo, data della misura, server; nessun dato del conto). Vale al massimo 31 giorni. Le candele vengono posizionate in UTC con quell'offset, che viene mostrato come **NON VERIFICATO** con la data della misura; **segnali e quotazione restano bloccati** finché un tick live non lo conferma.
+3. **Altrimenti** resta l'errore "clock not calibrated", nessun offset viene inventato.
+
+L'offset salvato non viene mai scritto da una misura non verificata e non vale per un altro server. Se nel frattempo il server ha cambiato ora legale, il primo tick live sostituisce il valore salvato (test `test_live_tick_replaces_the_stored_offset_after_a_dst_change`); fino ad allora le candele possono essere spostate di un'ora, come già indicato sotto il grafico.
+
+Test: `tests/test_mt5_readonly.py` (`test_closed_market_*`, `test_stored_offset_*`), `tests/test_mt5_process.py::test_only_a_verified_clock_is_stored_for_the_next_connect`, `tests/test_mt5_dashboard_path.py` (segnali bloccati, motivo nel mercato).

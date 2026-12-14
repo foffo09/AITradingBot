@@ -15,14 +15,15 @@ Legenda: FATTO = fatto e provato su Mac o in CI · PARZIALE · NON FATTO · DA P
 | A3 Riconnessione dopo timeout, diagnostica su tutti i timeframe | FATTO su Mac · DA PROVARE SU WINDOWS | `needs_reconnect`, ciclo su 9 timeframe isolati |
 | A4 Messaggi distinti | FATTO | fasi `platform`/`import`/`terminal_not_running`/`initialize`/`terminal_info`/`account`; codici MT5 −6, −10001…−10005 con il passo da fare; mercato chiuso o feed fermo; storico e dati non validi |
 | A5 Ora legale nello storico | LIMITE NOTO | non correggibile senza le regole del fuso del broker; segnalato sotto il grafico e in `docs/MT5_TIME.md` |
+| A6 Grafico a mercato chiuso | FATTO su Mac · DA PROVARE SU WINDOWS | calibrazione su crypto 24/7 oppure ultimo offset misurato sullo stesso server (≤ 31 giorni) mostrato NON VERIFICATO con data, segnali bloccati; `docs/MT5_TIME.md` |
 | B1 Avvio con un clic e aggancio automatico | PARZIALE | launcher e app desktop avviano il backend; l'aggancio a MT5 richiede ancora "Verifica MetaTrader 5" |
 | B2 Login manuale solo Demo, keyring facoltativo | NON FATTO | — |
 | C Schermata unica | PARZIALE | React/FastAPI/Tauri senza Streamlit; oggi più pagine, non una schermata unica con pannelli a scomparsa |
 | D1 Indicatori (SMA 10, BB 20, RSI 14, Stoch %K, MACD, ATR 14) | FATTO | `tests/test_indicators.py` |
-| D2 Strategie configurabili (SMA, RSI, MACD, Bollinger, Breakout) | FATTO nel backtest | `tests/test_indicator_strategies.py`; solo SMA/EMA generano proposte |
-| D3 Segnali BUY/SELL/NEUTRAL con SL/TP | PARZIALE | proposte SMA/EMA con livelli; con MT5 la proposta resta `NO_TRADE` (manca lo snapshot di rischio MT5) |
+| D2 Strategie configurabili (SMA, RSI, MACD, Bollinger, Breakout) | FATTO | `tests/test_indicator_strategies.py`; backtest configurabile; con MT5 tutte e 5 generano segnali (D3) |
+| D3 Segnali BUY/SELL/NEUTRAL con SL/TP | FATTO su Mac · DA PROVARE SU WINDOWS | `GET /api/v1/signals/mt5` + pulsante "Segnali e costi": 5 strategie sull'ultima candela chiusa, SL/TP da ATR14 e struttura attorno a bid/ask live; bloccati senza tick live, con orologio non verificato, spread anomalo (> 0,5 × ATR14) o MT5 non collegato; `tests/test_mt5_signals.py` |
 | D4 Backtest (costi, SL/TP, drawdown, buy and hold, walk-forward) | FATTO | `src/backtesting/engine.py`, walk-forward SMA |
-| D5 Costi per simbolo (spread, lotto minimo, valore punto, volatilità) | NON FATTO | ATR c'è; spread, lotto e valore punto non ancora letti da MT5 |
+| D5 Costi per simbolo (spread, lotto minimo, valore punto, volatilità) | FATTO su Mac · DA PROVARE SU WINDOWS | spread (prezzo e punti), lotto minimo e passo, valore di un punto per lotto, ATR14 letti da MT5 nello stesso pannello |
 | E Limiti di rischio 1% / 3% / 3% da file, lotto minimo | FATTO su Mac · DA PROVARE SU WINDOWS | `config/risk_limits.json`, `src/risk/mt5_lot.py`; lotto minimo e valore del tick letti da MT5, rischio aperto solo con stop loss, perdita del giorno; `GET /api/v1/risk/mt5` e pulsante "Verifica rischio" nel riquadro Conto MT5 |
 | F1 Sicurezza backend (127.0.0.1, sessione, Host/Origin, CSP Tauri) | FATTO | `test_local_service.py`, `tauri.conf.json` |
 | F2 Limiti di frequenza | NON FATTO | — |

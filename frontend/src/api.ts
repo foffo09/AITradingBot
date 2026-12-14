@@ -511,6 +511,18 @@ export const api = {
     if (typeof d.ok !== "boolean" || typeof d.reason !== "string" || d.symbol !== symbol) invalid();
     return {ok: d.ok === true, lots: d.lots === null ? null : numeric(d.lots), reason: string(d.reason), limits: object(d.limits), inputs: object(d.inputs)};
   },
+  mt5Signals: async (symbol: string, interval: string) => {
+    const d = version(await request(`/signals/mt5?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`, { timeoutMs: 45000 }));
+    if (d.symbol !== symbol || d.order_submission !== "disabled" || !Array.isArray(d.signals) || typeof d.status !== "string") invalid();
+    const optional = (value: unknown) => value === null ? null : numeric(value);
+    const signals = (d.signals as unknown[]).map((item) => {
+      const s = object(item);
+      if (!["BUY", "SELL", "NEUTRAL"].includes(s.direction as string)) invalid();
+      return {strategy: string(s.strategy), direction: s.direction as "BUY" | "SELL" | "NEUTRAL", bar_time: string(s.bar_time),
+        price: optional(s.price), stop_loss: optional(s.stop_loss), take_profit: optional(s.take_profit), reason: string(s.reason)};
+    });
+    return {status: string(d.status), reason: string(d.reason), as_of: string(d.as_of), costs: object(d.costs), signals};
+  },
   watchlist: async (signal?: AbortSignal) => parseWatchlist(await request("/watchlist", { signal })),
   saveWatchlist: async (symbols: string[]) =>
     parseWatchlist(await request("/watchlist", { method: "POST", body: JSON.stringify({ symbols }) })),

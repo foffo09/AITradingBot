@@ -22,6 +22,11 @@ _MAX_ABS_OFFSET_S = 14 * 3600
 _CALIBRATION_WAIT_S = 1.5
 _CLOCK_SYMBOLS_MAX = 30
 QUOTE_MAX_AGE_S = 120
+# Closed market (weekend): crypto CFDs usually keep quoting, so they can still prove the server clock.
+_ALWAYS_OPEN_PREFIXES = ('BTC', 'ETH')
+_ALWAYS_OPEN_MAX = 3
+# A stored offset older than this is not reused: a DST change or a server move is too likely.
+STORED_CLOCK_MAX_AGE_S = 31 * 86400
 
 
 # What the user should do for the documented MetaTrader5 last_error() codes (docs: python_metatrader5 'last_error').
@@ -59,7 +64,25 @@ def max_clock_skew_s():
 
 
 def clock_ok_for_signals(clock):
-    return isinstance(clock, dict) and abs(clock.get('residual_s', math.inf)) <= max_clock_skew_s()
+    # A reused (unverified) offset places history only; signals need a clock proven by a live tick.
+    return (isinstance(clock, dict) and clock.get('verified', True) is True
+            and abs(clock.get('residual_s', math.inf)) <= max_clock_skew_s())
+
+
+def stored_clock(value, server, now_s=None):
+    """Last offset measured from live ticks on this same server, reusable for history only; None if not trustworthy."""
+    try:
+        offset, measured = value['offset_s'], datetime.fromisoformat(value['measured_at'])
+        if (value.get('server') != server or isinstance(offset, bool) or not isinstance(offset, int)
+                or offset % CLOCK_QUANTUM_S or abs(offset) > _MAX_ABS_OFFSET_S or measured.tzinfo is None):
+            return None
+        age = (time.time() if now_s is None else now_s) - measured.timestamp()
+        if not 0 <= age <= STORED_CLOCK_MAX_AGE_S:
+            return None
+        return {'offset_s': offset, 'residual_s': float(value.get('residual_s', 0.0)), 'symbol': str(value.get('symbol', '')),
+                'measured_at': measured.isoformat(), 'server': server, 'verified': False}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
 
 
 class MT5ReadError(ValueError):
@@ -127,6 +150,12 @@ class MT5ReadOnly:
         self._clock = None
         self._seen = {}
         self._clock_symbols = []
+        self._server = None
+        self._stored = None
+
+    def _bar_clock(self, clock):
+        """Live clock, else the last offset measured on this server (marked unverified), else None."""
+        return clock if clock is not None else self._stored
 
     def _observe(self, symbols):
         """Re-measure the server offset from ticks that changed since the last look (a changing tick is live).
@@ -150,20 +179,32 @@ class MT5ReadOnly:
         if best is not None:
             clock = estimate_clock(best[1] / 1000, time.time())
             if clock is not None:
-                self._clock = {**clock, 'symbol': best[0], 'measured_at': _now_iso()}
+                self._clock = {**clock, 'symbol': best[0], 'measured_at': _now_iso(), 'server': self._server, 'verified': True}
         return self._clock
 
-    def _calibrate_at_connect(self):
-        try:
-            self._clock_symbols = [item.name for item in (self._module.symbols_get() or ())
-                                   if getattr(item, 'visible', False)][:_CLOCK_SYMBOLS_MAX]
-        except Exception:
-            self._clock_symbols = []
+    def _wait_for_tick(self):
         deadline = time.monotonic() + _CALIBRATION_WAIT_S
         self._observe(self._clock_symbols)
         while self._clock is None and self._clock_symbols and time.monotonic() < deadline:
             time.sleep(0.1)
             self._observe(self._clock_symbols)
+
+    def _calibrate_at_connect(self):
+        try:
+            symbols = list(self._module.symbols_get() or ())
+        except Exception:
+            symbols = []
+        self._clock_symbols = [item.name for item in symbols if getattr(item, 'visible', False)][:_CLOCK_SYMBOLS_MAX]
+        self._wait_for_tick()
+        if self._clock is not None:
+            return
+        # Market closed: try crypto symbols that trade on weekends (adds them to Market Watch; not a trading action).
+        extra = [item.name for item in symbols if not getattr(item, 'visible', False)
+                 and str(getattr(item, 'name', '')).upper().startswith(_ALWAYS_OPEN_PREFIXES)][:_ALWAYS_OPEN_MAX]
+        extra = [name for name in extra if self._module.symbol_select(name, True)]
+        if extra:
+            self._clock_symbols += extra
+            self._wait_for_tick()
 
     def _select(self, terminal, symbol):
         # Adds the symbol to Market Watch so ticks and history are served; not a trading action.
@@ -172,9 +213,10 @@ class MT5ReadOnly:
 
     def _uncalibrated(self, what):
         return MT5ReadError(f'MT5 server clock not calibrated yet: no live tick seen (market closed or feed idle); '
-                            f'{what} cannot be placed in UTC.', status='stale')
+                            f'{what} cannot be placed in UTC (no offset measured on this server in the last '
+                            f'{STORED_CLOCK_MAX_AGE_S // 86400} days to reuse).', status='stale')
 
-    def connect(self):
+    def connect(self, last_clock=None):
         """Connect read-only and report the outcome of every phase (status, phase, reason, MT5 code, time)."""
         started = time.monotonic()
 
@@ -209,7 +251,10 @@ class MT5ReadOnly:
             if info is None or getattr(info, 'connected', None) is not True:
                 raise MT5ReadError('Terminal is not connected to its trade server.')
             phase = 'account'
-            _demo_account(module, module.account_info())
+            account = module.account_info()
+            _demo_account(module, account)
+            self._server = account.server if isinstance(getattr(account, 'server', None), str) else None
+            self._stored = stored_clock(last_clock, self._server) if isinstance(last_clock, dict) and self._server else None
             self._clock, self._seen = None, {}
             self._calibrate_at_connect()
         except Exception as error:
@@ -361,7 +406,7 @@ class MT5ReadOnly:
         try:
             terminal = self._terminal()
             self._select(terminal, symbol)
-            clock = self._observe([symbol, *self._clock_symbols])
+            clock = self._bar_clock(self._observe([symbol, *self._clock_symbols]))
             name = {'1Min': 'TIMEFRAME_M1', '5Min': 'TIMEFRAME_M5', '15Min': 'TIMEFRAME_M15', '30Min': 'TIMEFRAME_M30', '1Hour': 'TIMEFRAME_H1',
                     '4Hour': 'TIMEFRAME_H4', '1Day': 'TIMEFRAME_D1', '1Week': 'TIMEFRAME_W1', '1Month': 'TIMEFRAME_MN1'}[interval]
             rates = terminal.copy_rates_from_pos(symbol, getattr(terminal, name), 0, 200)

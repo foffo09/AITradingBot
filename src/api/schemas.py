@@ -114,6 +114,8 @@ class ServerClock(Output):
     residual_s: float
     symbol: str
     measured_at: str
+    server: str | None = None
+    verified: bool = True  # False: last offset measured on this server, reused for history while no tick arrives
 
 
 class Quote(Output):
@@ -318,6 +320,30 @@ class Mt5WorkerInfo(Output):
     executable: str | None
     python: str | None
     startup_ms: int | None = None
+
+
+class Mt5Signal(Output):
+    strategy: Literal['sma', 'rsi', 'macd', 'bollinger', 'breakout']
+    direction: Literal['BUY', 'SELL', 'NEUTRAL']
+    bar_time: str
+    price: Number | None
+    stop_loss: Number | None
+    take_profit: Number | None
+    reason: str
+
+
+class Mt5SignalsResponse(Versioned):
+    """Analytical signals and symbol costs from the MT5 terminal; order submission stays disabled."""
+    context: Literal['mt5']
+    symbol: str
+    interval: Interval
+    status: Literal['ready', 'blocked', 'unavailable']
+    reason: str
+    as_of: str
+    order_submission: Literal['disabled']
+    quote: Record | None
+    costs: Record
+    signals: list[Mt5Signal]
 
 
 class RiskCheckResponse(Versioned):

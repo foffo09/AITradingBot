@@ -47,7 +47,7 @@ from src.api.schemas import (
     ShutdownResponse, StateResponse, InstrumentsResponse, MarketResponse,
     TradeResponse, BacktestResponse, ProposalResponse, Preferences, PreferencesResponse,
     WalkForwardResponse, SystemResponse, WatchlistBody, WatchlistResponse, PendingTradeResponse,
-    Mt5DiagnosticsResponse, RiskCheckResponse,
+    Mt5DiagnosticsResponse, Mt5SignalsResponse, RiskCheckResponse,
 )
 Positive = Annotated[float, Field(gt=0, le=1e12, strict=True, allow_inf_nan=False)]
 COOKIE = 'aitradingbot_session'
@@ -177,7 +177,7 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
         finally:
             lock.release()
     paper = None
-    mt5 = MT5Process()
+    mt5 = MT5Process(clock_file=root / 'mt5_clock.json')
     controls = {context: OfflineExecutor(root, context) for context in ('demo', 'simulation', 'paper', 'mt5')}
     settings = AppSettings(trading_mode='demo', paper_trading_enabled=False)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None,
@@ -408,6 +408,10 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
                         result['quote'] = mt5.latest_quote(symbol)
                     except MT5ReadError as exc:
                         quote_error = f'Historical bars available; live quote unavailable: {exc}'
+                clock = data.attrs.get('clock') if context == 'mt5' else None
+                if isinstance(clock, dict) and clock.get('verified') is False:
+                    quote_error = (f"Historical bars placed in UTC with the server offset last measured {clock['measured_at']} "
+                                   '(not verified now: no live tick, market closed); signals blocked.')
                 result.update(status='ready', reason=quote_error or ('Synthetic data, not a broker price.' if context in paths else 'Historical bars; feed coverage and freshness require verification.'), metadata=dict(data.attrs), source=data.attrs['source'], as_of=data.attrs.get('fetched_at', pd.Timestamp.now(tz='UTC').isoformat()), bars=[{'time': int(pd.Timestamp(row.timestamp).timestamp()), **{key: float(getattr(row, key)) for key in ('open', 'high', 'low', 'close', 'volume')}} for row in data.itertuples()])
                 result['indicators'] = _indicators(data, 'N/D' if context == 'mt5' else 'USD')
                 if context == 'paper':
@@ -542,6 +546,8 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
                 if context == 'mt5' and not clock_ok_for_signals(data.attrs.get('clock')):
                     clock = data.attrs.get('clock')
                     fallback['reason'] = ('MT5 server clock not calibrated: signals blocked.' if not clock else
+                                          f"MT5 server clock not verified (offset last measured {clock['measured_at']}, no live tick now): "
+                                          'signals blocked until the market reopens.' if clock.get('verified') is False else
                                           f"MT5 clock skew {clock['residual_s']:+g} s exceeds {max_clock_skew_s():g} s after server-time "
                                           'correction: signals blocked until the PC clock is synchronised.')
                     return fallback
@@ -671,6 +677,55 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
         check = lot_check(equity=inputs['equity'], currency=inputs['currency'], stop_distance=stop, spec=inputs['spec'],
                           open_risk=inputs['open_risk'], loss_today=inputs['loss_today'], limits=limits)
         return {**result, 'ok': check['ok'], 'lots': check['lots'], 'reason': check['reason']}
+
+    @app.get('/api/v1/signals/mt5', response_model=Mt5SignalsResponse)
+    def mt5_signals(symbol: str = 'XAUUSD', interval: Interval = '1Hour'):
+        """BUY/SELL/NEUTRAL per strategy on the last closed bar, with SL/TP and the symbol's costs. Never an order."""
+        from src.strategy import mt5_signals as signals
+        _symbol(symbol, 'mt5')
+        now = pd.Timestamp.now(tz='UTC')
+        result = {'api_version': '1', 'context': 'mt5', 'symbol': symbol, 'interval': interval, 'status': 'blocked',
+                  'as_of': now.isoformat(), 'order_submission': 'disabled', 'quote': None, 'costs': {}, 'signals': []}
+        with context_lock('mt5'):
+            if mt5.state != 'connected':
+                return {**result, 'status': 'unavailable', 'reason': f'MetaTrader 5 not connected: {mt5.diagnostics["reason"]}'}
+            try:
+                data = mt5.market_data(symbol, interval)
+            except MT5ReadError as exc:
+                return {**result, 'status': 'unavailable', 'reason': f'Bars unavailable: {exc}'}
+            try:
+                spec = mt5.risk_inputs(symbol)['spec']
+            except MT5ReadError:
+                spec = None
+            try:
+                quote = mt5.latest_quote(symbol)
+            except MT5ReadError as exc:
+                quote, quote_error = None, str(exc)
+        costs = {'spread': None, 'spread_points': None, 'volume_min': None, 'volume_step': None, 'point': None,
+                 'point_value_per_lot': None, 'tick_value_per_lot': None, 'atr14': None, 'currency': 'account currency'}
+        if spec:
+            costs.update(volume_min=spec['volume_min'], volume_step=spec['volume_step'], point=spec['point'],
+                         spread_points=spec['spread_points'], tick_value_per_lot=spec['trade_tick_value'],
+                         point_value_per_lot=spec['trade_tick_value'] / spec['trade_tick_size'] * spec['point'] if spec['trade_tick_size'] > 0 else None)
+        atr_all = indicators.atr(data['high'], data['low'], data['close'], LevelConfig().atr_period).iloc[-1]
+        costs['atr14'] = float(atr_all) if pd.notna(atr_all) else None
+        result['costs'] = costs
+        if quote is not None:
+            costs['spread'] = quote['ask'] - quote['bid']
+            result['quote'] = {key: quote[key] for key in ('bid', 'ask', 'timestamp', 'source')}
+        clock = data.attrs.get('clock')
+        if not clock_ok_for_signals(clock):
+            return {**result, 'reason': 'MT5 server clock not verified or PC clock skewed: signals blocked.'}
+        if quote is None:
+            return {**result, 'reason': f'No live quote (market closed, stale feed or unstable connection): signals blocked. {quote_error}'}
+        blocked, atr, rows = signals.evaluate(data, interval, quote, now)
+        if atr is not None:
+            costs['atr14'] = atr
+        if blocked:
+            return {**result, 'reason': blocked}
+        active = sum(row['direction'] != 'NEUTRAL' for row in rows)
+        return {**result, 'status': 'ready', 'signals': rows,
+                'reason': f'{active} of {len(rows)} strategies signal on the last closed bar; analysis only, no order is sent.'}
 
     @app.get('/api/v1/diagnostics/mt5', response_model=Mt5DiagnosticsResponse)
     def mt5_diagnostics():

@@ -826,6 +826,21 @@ describe("MetaTrader 5 in sola lettura", () => {
     expect(await screen.findByText(/Proposta non dimensionabile\. Minimum lot 0\.01/)).toBeInTheDocument();
     expect(screen.getByText(/1% per operazione/)).toBeInTheDocument();
   });
+  it("segnali MT5 con SL/TP e costi del simbolo, ordini disabilitati", async () => {
+    withRoutes({"/state": mt5State(99.81), "/signals/mt5": {api_version: "1", context: "mt5", symbol: "XAUUSD", interval: "1Day", status: "ready",
+      reason: "1 of 5 strategies signal on the last closed bar; analysis only, no order is sent.", as_of: "2026-12-14T12:00:00+00:00",
+      order_submission: "disabled", quote: {bid: 2650.1, ask: 2650.4, timestamp: "2026-12-14T12:00:00+00:00", source: "MetaTrader 5 terminal tick"},
+      costs: {spread: 0.3, spread_points: 30, volume_min: 0.01, volume_step: 0.01, point: 0.01, point_value_per_lot: 1, tick_value_per_lot: 1, atr14: 4.2, currency: "account currency"},
+      signals: [{strategy: "breakout", direction: "BUY", bar_time: "2026-12-13T00:00:00+00:00", price: 2650.4, stop_loss: 2644.1, take_profit: 2663, reason: "Close broke the 20-bar high (resistance)."},
+        {strategy: "rsi", direction: "NEUTRAL", bar_time: "2026-12-13T00:00:00+00:00", price: null, stop_loss: null, take_profit: null, reason: "No rule triggered on the last closed bar."}]}});
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    await userEvent.click(await screen.findByRole("button", { name: "Segnali e costi XAUUSD" }));
+    expect(await screen.findByText("ACQUISTO")).toBeInTheDocument();
+    expect(screen.getByText("NEUTRO")).toBeInTheDocument();
+    expect(screen.getByText(/lotto minimo 0,01/)).toBeInTheDocument();
+    expect(screen.getByText(/invio ordini disabilitato/)).toBeInTheDocument();
+  });
   it("conto MT5 non leggibile: N/D, mai il capitale virtuale", async () => {
     withRoutes({"/state?context=demo": demoState, "/state?context=mt5": {...mt5State(0, null), connection: {status: "unavailable", reason: "Worker timed out."}}});
     render(<App />);
@@ -847,6 +862,17 @@ describe("MetaTrader 5 in sola lettura", () => {
     expect(screen.getAllByText(/1,08347/).length).toBeGreaterThan(0);
     expect(screen.getByText(/^Bid N\/D/)).toBeInTheDocument();
     expect(screen.getByText(/Ora server MT5: UTC\+1 .*scarto orologio PC \+235 s/)).toBeInTheDocument();
+  });
+  it("mercato chiuso: offset riusato mostrato come NON VERIFICATO con la data, segnali bloccati", async () => {
+    withRoutes({"/market?context=mt5": {api_version: "1", context: "mt5", symbol: "XAUUSD", interval: "1Day", status: "ready",
+      reason: "Historical bars placed in UTC with the server offset last measured 2026-12-11T10:00:00+00:00 (not verified now: no live tick, market closed); signals blocked.",
+      source: "MetaTrader 5 terminal", as_of: "2026-12-13T09:00:00+00:00", quote: null,
+      metadata: {price_digits: 2, clock: {offset_s: 7200, residual_s: -0.1, symbol: "XAUUSD", measured_at: "2026-12-11T10:00:00+00:00", server: "S", verified: false}}, indicators: [],
+      bars: [{time: 1765447200, open: 2650, high: 2652, low: 2649, close: 2651, volume: 10}]}});
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    await userEvent.click(screen.getByRole("button", { name: "Mercati" }));
+    expect(await screen.findByText(/Ora server MT5: UTC\+2 NON VERIFICATA .*segnali bloccati/)).toBeInTheDocument();
   });
 });
 

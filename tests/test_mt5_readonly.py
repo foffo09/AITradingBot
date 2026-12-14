@@ -20,9 +20,14 @@ def terminal(monkeypatch):
         rows=rows, initializations=[], shutdowns=[], symbol=SimpleNamespace(digits=5),
         # Test fixture, never app data: a live feed stamps each new tick with the server clock (UTC + offset).
         live=True, server_offset_s=0, pc_skew_s=0, sequence=0, unknown_symbols=set(),
+        # Weekend: only these symbols (crypto) keep ticking while state.live is False.
+        open_symbols=set(), selected=[],
     )
 
     def tick(symbol):
+        if symbol in state.open_symbols:
+            state.sequence += 1
+            return SimpleNamespace(bid=100., ask=101., time_msc=int((time.time() + state.server_offset_s) * 1000) + state.sequence)
         if state.tick is not None and state.live:
             state.sequence += 1
             state.tick.time_msc = int((time.time() + state.server_offset_s + state.pc_skew_s) * 1000) + state.sequence
@@ -35,8 +40,9 @@ def terminal(monkeypatch):
         positions_get=lambda: state.positions,
         orders_get=lambda: state.orders,
         symbol_info_tick=tick,
-        symbol_select=lambda symbol, enable: symbol not in state.unknown_symbols,
-        symbols_get=lambda: (SimpleNamespace(name='XAUUSD', visible=True), SimpleNamespace(name='HIDDEN', visible=False)),
+        symbol_select=lambda symbol, enable: state.selected.append(symbol) or symbol not in state.unknown_symbols,
+        symbols_get=lambda: (SimpleNamespace(name='XAUUSD', visible=True), SimpleNamespace(name='HIDDEN', visible=False),
+                             SimpleNamespace(name='BTCUSD', visible=False)),
         copy_rates_from_pos=lambda *args: state.rows,
         symbol_info=lambda symbol: state.symbol,
         TIMEFRAME_D1=1440, TIMEFRAME_H1=60, ACCOUNT_TRADE_MODE_DEMO=0,
@@ -179,6 +185,64 @@ def test_market_closed_at_connect_leaves_the_clock_uncalibrated_and_data_unplace
         reader.market_data('XAUUSD', '1Hour')
 
 
+def _closed(state, offset=7200):
+    state.live, state.server_offset_s = False, offset
+    state.tick.time_msc = int((time.time() + offset - 2 * 86400) * 1000)  # Friday's last tick, read on Sunday
+
+
+def _stored(offset=7200, server='Offline broker', days_ago=1.0):
+    measured = pd.Timestamp.now(tz='UTC') - pd.Timedelta(days=days_ago)
+    return {'offset_s': offset, 'residual_s': -0.1, 'symbol': 'XAUUSD', 'measured_at': measured.isoformat(), 'server': server}
+
+
+def test_closed_market_calibrates_on_a_weekend_crypto_symbol(terminal):
+    reader, state = terminal
+    _closed(state)
+    state.open_symbols = {'BTCUSD'}
+    reader.connect()
+    assert 'BTCUSD' in state.selected, 'hidden crypto symbol added to Market Watch only to read its ticks'
+    expected = _server_bars(state, hours_ago=50)
+    data = reader.market_data('XAUUSD', '1Hour')
+    clock = data.attrs['clock']
+    assert clock['symbol'] == 'BTCUSD' and clock['offset_s'] == 7200 and clock['verified'] is True
+    assert int(data['timestamp'].iloc[-1].timestamp()) == expected
+    assert mt5_readonly.clock_ok_for_signals(clock)
+
+
+@pytest.mark.parametrize('offset', [7200, 10800, -18000, 0])
+def test_closed_market_reuses_the_last_measured_offset_unverified_and_blocks_signals(terminal, offset):
+    reader, state = terminal
+    _closed(state, offset)
+    reader.connect(_stored(offset))
+    expected = _server_bars(state, hours_ago=50)
+    data = reader.market_data('XAUUSD', '1Hour')
+    assert int(data['timestamp'].iloc[-1].timestamp()) == expected, 'history placed with the stored, measured offset'
+    clock = data.attrs['clock']
+    assert clock['verified'] is False and clock['offset_s'] == offset
+    assert not mt5_readonly.clock_ok_for_signals(clock), 'an unverified offset never enables signals'
+    with pytest.raises(mt5_readonly.MT5ReadError, match='not calibrated'):
+        reader.latest_quote('XAUUSD')  # quotes still need a live tick
+
+
+@pytest.mark.parametrize('stored', [_stored(server='Another-Server'), _stored(days_ago=40), _stored(offset=7201),
+                                    _stored(days_ago=-1), {'offset_s': 7200}, {'offset_s': True, 'measured_at': 'x'}, 'garbage'])
+def test_stored_offset_from_another_server_too_old_or_malformed_is_not_reused(terminal, stored):
+    reader, state = terminal
+    _closed(state)
+    reader.connect(stored)
+    with pytest.raises(mt5_readonly.MT5ReadError, match='bars cannot be placed in UTC'):
+        reader.market_data('XAUUSD', '1Hour')
+
+
+def test_live_tick_replaces_the_stored_offset_after_a_dst_change(terminal):
+    """Stored summer offset (UTC+3) but the server moved to UTC+2: the first live tick wins."""
+    reader, state = terminal
+    state.server_offset_s = 7200
+    reader.connect(_stored(10800))
+    clock = reader.market_data('XAUUSD', '1Hour').attrs['clock']
+    assert clock['offset_s'] == 7200 and clock['verified'] is True
+
+
 def test_tick_that_stops_after_calibration_is_stale_not_reused(terminal):
     reader, state = terminal
     state.server_offset_s = 3600
@@ -243,7 +307,7 @@ def test_api_stale_tick_clears_the_quote_but_keeps_verified_bars(terminal, tmp_p
     from fastapi.testclient import TestClient
     reader, state = terminal
     import sys
-    monkeypatch.setattr(sys.modules['src.api.local_app'], 'MT5Process', lambda: reader)
+    monkeypatch.setattr(sys.modules['src.api.local_app'], 'MT5Process', lambda **kwargs: reader)
     client = TestClient(create_local_app(data_dir=tmp_path, port=8123), base_url='http://127.0.0.1:8123')
     headers = {'Origin': 'http://127.0.0.1:8123', 'X-Local-Request': '1'}
     client.get('/api/v1/session', headers=headers)

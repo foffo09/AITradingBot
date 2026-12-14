@@ -68,7 +68,12 @@ function serverClock(clock: unknown): string {
   const c = clock as RecordData;
   if (typeof c.offset_s !== "number" || typeof c.residual_s !== "number") return "";
   const hours = c.offset_s / 3600;
-  return ` Ora server MT5: UTC${hours >= 0 ? "+" : ""}${number(hours)} (misurata dai tick, convertita in UTC) · scarto orologio PC ${c.residual_s >= 0 ? "+" : ""}${number(c.residual_s)} s.`
+  const zone = `UTC${hours >= 0 ? "+" : ""}${number(hours)}`;
+  if (c.verified === false) {
+    const when = typeof c.measured_at === "string" ? new Date(c.measured_at).toLocaleString("it-IT") : "N/D";
+    return ` Ora server MT5: ${zone} NON VERIFICATA (ultima misura dai tick: ${when}; nessun tick ora, mercato chiuso). Candele mostrate con quell'offset, segnali bloccati.`;
+  }
+  return ` Ora server MT5: ${zone} (misurata dai tick, convertita in UTC) · scarto orologio PC ${c.residual_s >= 0 ? "+" : ""}${number(c.residual_s)} s.`
     + " Le candele precedenti a un cambio d'ora legale del server possono risultare spostate di un'ora.";
 }
 function ErrorNote({ children }: { children: ReactNode }) {
@@ -693,6 +698,44 @@ function Mt5Risk({ symbol, interval }: { symbol: string; interval: string }) {
     </div>
   );
 }
+const STRATEGY_LABEL: Record<string, string> = {sma: "SMA 10/30", rsi: "RSI 14", macd: "MACD 12/26/9", bollinger: "Bollinger 20", breakout: "Breakout 20/10"};
+const DIRECTION_LABEL = {BUY: "ACQUISTO", SELL: "VENDITA", NEUTRAL: "NEUTRO"} as const;
+function Mt5Signals({ symbol, interval }: { symbol: string; interval: string }) {
+  const [data, setData] = useState<Awaited<ReturnType<typeof api.mt5Signals>> | null>(null),
+    [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  async function load() {
+    setBusy(true); setError("");
+    try { setData(await api.mt5Signals(symbol, interval)); } catch (e) { setData(null); setError(message(e)); } finally { setBusy(false); }
+  }
+  const c = data?.costs ?? {};
+  return (
+    <div className="risk-check">
+      <button className="secondary" onClick={() => void load()} disabled={busy}>
+        {busy ? "Calcolo in corso…" : `Segnali e costi ${symbol}`}
+      </button>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {data && (<>
+        <p className="notice">
+          Costi {symbol} (da MT5): spread {number(c.spread)} ({number(c.spread_points)} punti) · lotto minimo {number(c.volume_min)}
+          {" "}· passo {number(c.volume_step)} · valore di un punto per lotto {number(c.point_value_per_lot)} (valuta del conto) · ATR14 {number(c.atr14)}
+        </p>
+        <p role="status" className={`notice ${data.status === "ready" ? "" : "error"}`}>{data.reason} Solo analisi: invio ordini disabilitato.</p>
+        {data.signals.length > 0 && (
+          <table className="compact">
+            <thead><tr><th>Strategia</th><th>Segnale</th><th>Prezzo</th><th>Stop loss</th><th>Take profit</th><th>Candela chiusa</th><th>Motivo</th></tr></thead>
+            <tbody>{data.signals.map((s) => (
+              <tr key={s.strategy}>
+                <td>{STRATEGY_LABEL[s.strategy] ?? s.strategy}</td><td>{DIRECTION_LABEL[s.direction]}</td>
+                <td>{number(s.price)}</td><td>{number(s.stop_loss)}</td><td>{number(s.take_profit)}</td>
+                <td>{instant(s.bar_time)}</td><td>{s.reason}</td>
+              </tr>))}
+            </tbody>
+          </table>
+        )}
+      </>)}
+    </div>
+  );
+}
 function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: string; interval: string }) {
   const account = state?.account;
   const connected = state?.connection.status === "connected";
@@ -734,6 +777,7 @@ function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: 
       </div>
       <p className="notice">Valuta del conto: {currency ?? "N/D"} · aggiornato {instant(account?.updated_at)} · nessun ordine può essere inviato.</p>
       {connected && <Mt5Risk symbol={symbol} interval={interval} />}
+      {connected && <Mt5Signals symbol={symbol} interval={interval} />}
     </section>
   );
 }

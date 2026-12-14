@@ -15,6 +15,8 @@ import logging
 import multiprocessing
 import os
 import platform
+import json
+from pathlib import Path
 import queue
 import sys
 import threading
@@ -81,10 +83,12 @@ def _worker(connection):
 
 
 class MT5Process:
-    def __init__(self, timeout=5.0):
+    def __init__(self, timeout=5.0, clock_file=None):
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 < timeout <= 60:
             raise ValueError('A finite terminal deadline between 0 and 60 seconds is required.')
         self.timeout = timeout
+        # Last server offset measured from live ticks, reused (as unverified) for history while the market is closed.
+        self._clock_file = Path(clock_file) if clock_file else None
         self._process = None
         self._connection = None
         self._thread = None
@@ -247,7 +251,7 @@ class MT5Process:
             self._worker_info['startup_ms'] = round((time.monotonic() - started) * 1000)
             self._status = 'connecting'
             try:
-                outcome = self._request('connect', seconds=_CONNECT_SECONDS)
+                outcome = self._request('connect', self._load_clock(), seconds=_CONNECT_SECONDS)
             except MT5ReadError:
                 return
             if isinstance(outcome, dict) and outcome.get('status') in {'connected', 'unavailable', 'unsupported'}:
@@ -306,7 +310,36 @@ class MT5Process:
                                f'(attempt {attempts + 1}/{_HISTORY_RETRIES}); it is retried automatically, no candles are invented.',
                                status='loading') from None
         self._history_attempts.pop(key, None)
+        clock = getattr(data, 'attrs', {}).get('clock')
+        if isinstance(clock, dict) and clock.get('verified') is True:
+            self._save_clock(clock)
         return data
+
+    def _load_clock(self):
+        try:
+            value = json.loads(self._clock_file.read_text(encoding='utf-8')) if self._clock_file else None
+        except (OSError, ValueError):
+            return None
+        return value if isinstance(value, dict) else None
+
+    def _save_clock(self, clock):
+        if self._clock_file is None or not clock.get('server'):
+            return
+        record = {key: clock.get(key) for key in ('offset_s', 'residual_s', 'symbol', 'measured_at', 'server')}
+        stored = self._load_clock() or {}
+        try:  # rewrite only when the offset changes or the stored proof is over an hour old
+            fresh = (stored.get('server'), stored.get('offset_s')) == (record['server'], record['offset_s']) and (
+                datetime.fromisoformat(record['measured_at']) - datetime.fromisoformat(stored['measured_at'])).total_seconds() < 3600
+        except (KeyError, TypeError, ValueError):
+            fresh = False
+        if fresh:
+            return
+        try:
+            temporary = self._clock_file.with_suffix('.tmp')
+            temporary.write_text(json.dumps(record), encoding='utf-8')
+            os.replace(temporary, self._clock_file)
+        except OSError:
+            _LOG.warning('MT5 clock could not be stored; history will need a live tick after a restart.')
 
     def _shutdown_worker(self):
         """Best-effort 'close' to a live worker (MT5 shutdown), then reap it; never records a failure."""
