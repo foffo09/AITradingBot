@@ -7,6 +7,8 @@ const stub = vi.hoisted(() => ({
         seriesData: Map<unknown, { time: number; close: number }>;
       }) => void)
     | undefined,
+  createChart: vi.fn(),
+  panes: [{ setHeight: vi.fn() }, { setHeight: vi.fn() }],
   candle: { setData: vi.fn(), createPriceLine: vi.fn() },
 }));
 vi.mock("lightweight-charts", () => ({
@@ -14,19 +16,22 @@ vi.mock("lightweight-charts", () => ({
   CandlestickSeries: "candles",
   HistogramSeries: "volume",
   LineSeries: "line",
-  createChart: () => ({
-    addSeries: () => stub.candle,
-    panes: () => [],
-    timeScale: () => ({
-      fitContent() {},
-      getVisibleLogicalRange: () => null,
-      setVisibleLogicalRange() {},
-    }),
-    subscribeCrosshairMove: (callback: typeof stub.move) => {
-      stub.move = callback;
-    },
-    remove() {},
-  }),
+  createChart: (...args: unknown[]) => {
+    stub.createChart(...args);
+    return {
+      addSeries: () => stub.candle,
+      panes: () => stub.panes,
+      timeScale: () => ({
+        fitContent() {},
+        getVisibleLogicalRange: () => null,
+        setVisibleLogicalRange() {},
+      }),
+      subscribeCrosshairMove: (callback: typeof stub.move) => {
+        stub.move = callback;
+      },
+      remove() {},
+    };
+  },
 }));
 const bar = {
   time: 1700000000,
@@ -104,3 +109,37 @@ it("disegna ingresso, stop e target teorici solo se la proposta è passata", () 
   const titles = stub.candle.createPriceLine.mock.calls.map(([line]) => line.title);
   expect(titles).toEqual(["Proposta BUY · ingresso", "Stop loss teorico"]);
 });
+
+it.each([
+  ["M1", "1Min"],
+  ["M5", "5Min"],
+  ["M15", "15Min"],
+  ["M30", "30Min"],
+  ["H1", "1Hour"],
+  ["H4", "4Hour"],
+  ["D1", "1Day"],
+  ["W1", "1Week"],
+  ["MN1", "1Month"],
+] as const)(
+  "mantiene dimensioni e auto-size del grafico su %s",
+  (_label, timeframe) => {
+    stub.createChart.mockClear();
+    stub.panes.forEach((pane) => pane.setHeight.mockClear());
+    const { unmount } = render(
+      <MarketChart
+        bars={[bar]}
+        identity={`demo/AAPL/${timeframe}`}
+        theme="dark"
+      />,
+    );
+
+    expect(stub.createChart).toHaveBeenCalledTimes(1);
+    expect(stub.createChart.mock.calls[0]?.[1]).toMatchObject({
+      height: 390,
+      autoSize: true,
+    });
+    expect(stub.panes[0].setHeight).toHaveBeenLastCalledWith(290);
+    expect(stub.panes[1].setHeight).toHaveBeenLastCalledWith(100);
+    unmount();
+  },
+);
