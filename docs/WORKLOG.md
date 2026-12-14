@@ -950,3 +950,22 @@ Review v1 (`agents/claude-v1-review-20261124`): SDK MT5 assente dal venv del lau
 (ora in requirements-dev, solo Windows AMD64), CI che verifica servizio e sidecar congelato fino a
 `terminal_not_running`; decodifica `tasklist` robusta; percorsi diagnostici senza profilo utente.
 Non verificato: terminale MT5 reale (gate 5, PC del proprietario). Nessun ordine, merge o release.
+
+## 14 dicembre — contratto V1: mercato chiuso, segnali MT5, avvio, login Demo, schermata unica, sicurezza, semaforo (Claude Code)
+
+Eseguito `CONTRATTO_V1.md` (blocchi 1–8 su Mac):
+- **Mercato chiuso**: calibrazione su crypto 24/7 oppure riuso dell'ultimo offset misurato sullo stesso server (≤ 31 giorni), mostrato NON VERIFICATO; segnali bloccati.
+- **D3/D5**: `GET /api/v1/signals/mt5`, cioè 5 strategie sull'ultima candela chiusa con SL/TP, più spread, lotto minimo, valore del punto e ATR14 letti da MT5.
+- **B1**: aggancio automatico a MT5 all'avvio, solo su Windows e senza mai avviare il terminale.
+- **B2**: login manuale solo Demo, con `keyring` facoltativo.
+- **C**: schermata unica con barra di sicurezza sempre visibile e pannelli a scomparsa.
+- **F**: limiti di frequenza (429) e test di sicurezza per tutte le route.
+- **G**: semaforo eventi da `config/eventi.json` e progetto V2 (solo documento).
+
+Suite su Mac: pytest 1074 passati / 2 saltati; Vitest 101 passati; smoke end-to-end PASS.
+
+Il primo push del semaforo (91e9335) aveva 5 test rossi, per un payload `limits` più ricco. Correzione in f729bad: i test non dipendono più dal file eventi del proprietario.
+
+Non verificato: niente con MT5 reale. Il collaudo è in `docs/COLLAUDO_FINALE_WINDOWS.md`.
+
+Eccezione ancora attiva: `orjson` 3.13.0 resta l'ultima versione (14/12), quindi i 4 ID PYSEC restano ignorati in pip-audit e `orjson` resta escluso dal sidecar.
