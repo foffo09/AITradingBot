@@ -137,7 +137,12 @@ def _safe_error_message(error):
     if not detail:
         return 'Dettaglio non disponibile.'
     detail = re.sub(
-        r"""(?i)\b(password|passwd|token|secret|api[_-]?key|authorization)\b(\s*[:=]\s*)(?:'[^']*'|"[^"]*"|[^,\s;]+)""",
+        r'(?i)\b(authorization)(\s*[:=]\s*)bearer\s+\S+',
+        r'\1\2<redacted>',
+        detail,
+    )
+    detail = re.sub(
+        r"""(?i)\b(password|passwd|[a-z0-9_-]*(?:token|secret)|api[_-]?key|authorization)\b(\s*[:=]\s*)(?:'[^']*'|"[^"]*"|[^,\s;]+)""",
         r'\1\2<redacted>',
         detail,
     )

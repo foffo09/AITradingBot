@@ -149,6 +149,18 @@ def test_launcher_error_details_redact_paths_and_secrets(path):
     assert path not in detail
 
 
+def test_launcher_error_details_redact_bearer_and_named_tokens():
+    from scripts.start_local import _safe_error_message
+
+    detail = _safe_error_message(RuntimeError(
+        'Authorization: Bearer synthetic-bearer access_token=synthetic-access-token'
+    ))
+
+    assert 'synthetic-bearer' not in detail
+    assert 'synthetic-access-token' not in detail
+    assert detail.count('<redacted>') == 2
+
+
 def test_launcher_lock_excludes_second_owner_and_releases_after_exit(tmp_path):
     from scripts.start_local import launcher_lock
     with launcher_lock(tmp_path):
