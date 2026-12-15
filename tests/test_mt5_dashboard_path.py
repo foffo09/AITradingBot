@@ -187,6 +187,26 @@ def test_mt5_is_attached_once_at_start_up_when_enabled(tmp_path, monkeypatch):
     assert attached.wait(5), 'read-only attach started without a click'
 
 
+def test_explicit_connect_waits_for_the_start_up_attach_instead_of_503(tmp_path, monkeypatch):
+    """CI 15 Dec (frozen sidecar, Windows): the attach held the MT5 lock longer than the 2 s lock wait -> HTTP 503."""
+    import threading
+    import time
+    from src.api import local_app
+    calls = []
+
+    def slow_connect(self, **kwargs):
+        calls.append('attach' if kwargs.get('quiet') else 'explicit')
+        if kwargs.get('quiet'):
+            time.sleep(local_app.BROKER_LOCK_WAIT_SECONDS + 1.5)  # longer than the plain lock wait
+    monkeypatch.setattr(MT5Process, 'connect', slow_connect)
+    monkeypatch.setattr(local_app, 'mt5_autoconnect_enabled', lambda: True)
+    c = TestClient(local_app.create_local_app(data_dir=tmp_path, port=8123), base_url='http://127.0.0.1:8123')
+    c.get('/api/v1/session', headers={'Origin': ORIGIN['Origin']})
+    response = c.post('/api/v1/connections/mt5', headers=ORIGIN)
+    assert response.status_code == 200 and calls == ['attach', 'explicit']
+    assert not [t for t in threading.enumerate() if t.name == 'mt5-autoconnect']
+
+
 @pytest.mark.parametrize('system,flag,expected', [('Windows', None, True), ('Windows', '0', False), ('Darwin', None, False)])
 def test_autoconnect_only_on_windows_and_can_be_turned_off(monkeypatch, system, flag, expected):
     from src.api import local_app

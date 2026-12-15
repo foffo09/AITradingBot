@@ -107,6 +107,7 @@ DEFAULT_WATCHLIST = ['AAPL', 'MSFT', 'SPY']
 # Broker reads can take tens of seconds. Requests queued behind one would hold every worker
 # thread of the shared pool and stall Demo too, so they wait briefly and then answer 503 busy.
 BROKER_LOCK_WAIT_SECONDS = 2.0
+MT5_ATTACH_WAIT_SECONDS = 30.0  # above the worker's connect deadline (~10 s), so the attach always ends first
 
 
 class WalkForwardInput(BaseModel):
@@ -785,6 +786,7 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
         password = typed or mt5_credentials.load(body.login, body.server)
         if not password:
             raise HTTPException(422, 'Password required: none is saved in the system keyring for this Demo account.')
+        after_attach()
         with context_lock('mt5'):
             mt5.login(body.login, password, body.server)
             result = state('mt5')
@@ -795,8 +797,17 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
                 mt5_credentials.forget(body.login, body.server)
         return result
 
+    attach = [None]  # start-up attach thread (B1), if any
+
+    def after_attach():
+        # An explicit connect or login right after start-up waits for the attach (bounded by the worker deadline)
+        # instead of failing with 503 while the attach holds the MT5 lock.
+        if attach[0] is not None:
+            attach[0].join(timeout=MT5_ATTACH_WAIT_SECONDS)
+
     @app.post('/api/v1/connections/mt5', response_model=StateResponse)
     def connect_mt5():
+        after_attach()
         with context_lock('mt5'):
             mt5.connect()
             return state('mt5')
@@ -816,7 +827,9 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
         with locks['mt5']:
             mt5.connect(quiet=True)
     if mt5_autoconnect_enabled():
-        threading.Thread(target=attach_mt5, daemon=True, name='mt5-autoconnect').start()
+        attach_thread = threading.Thread(target=attach_mt5, daemon=True, name='mt5-autoconnect')
+        attach_thread.start()
+        attach[0] = attach_thread
     if ui_dir is not None:
         ui = Path(ui_dir).resolve(strict=True)
         if not (ui / 'index.html').is_file():
