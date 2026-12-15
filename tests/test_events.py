@@ -34,8 +34,9 @@ def test_manual_level_is_never_lowered_by_events(tmp_path):
     assert light['level'] == 'PRUDENZA' and 'festività' in light['reason']
 
 
-def test_missing_file_operates_but_a_broken_one_blocks(tmp_path):
-    assert events.traffic_light(tmp_path / 'none.json', NOW)['level'] == 'OPERARE'
+def test_missing_or_broken_file_blocks(tmp_path):
+    missing = events.traffic_light(tmp_path / 'none.json', NOW)
+    assert missing['level'] == 'BLOCCO' and 'missing' in missing['reason']
     broken = tmp_path / 'broken.json'
     broken.write_text('{not json', encoding='utf-8')
     assert events.traffic_light(broken, NOW)['level'] == 'BLOCCO'
@@ -54,3 +55,20 @@ def test_module_has_no_order_path():
     from pathlib import Path
     source = Path(events.__file__).read_text(encoding='utf-8')
     assert not [name for name in ('order_send', 'order_check', 'position_close', 'submit') if name in source]
+
+
+def test_unreadable_file_blocks(tmp_path):
+    folder = tmp_path / 'eventi.json'
+    folder.mkdir()  # a directory with the file's name cannot be read (IsADirectoryError / PermissionError)
+    assert events.traffic_light(folder, NOW)['level'] == 'BLOCCO'
+
+
+def test_windows_sidecar_ships_the_default_files():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).parents[1] / 'scripts' / 'build_backend.py'
+    spec = importlib.util.spec_from_file_location('backend_build', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    data = [item for index, item in enumerate(module.build_command(Path('/tmp/out'))) if index and item.endswith('config')]
+    assert any('eventi.json' in item for item in data) and any('risk_limits.json' in item for item in data)

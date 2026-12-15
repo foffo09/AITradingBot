@@ -20,7 +20,18 @@ _SECONDS = {'1Min': 60, '5Min': 300, '15Min': 900, '30Min': 1800, '1Hour': 3600,
 # Spread above this share of ATR14 is abnormal for this timeframe: the cost would eat the expected move.
 MAX_SPREAD_ATR = 0.5
 # On D1/W1/MN1 the ATR is large, so the spread is also capped against the price (a rollover spike is still caught).
+# Default 0.1% of price: not validated on a real broker; the Windows diagnostic reports the real spreads to compare.
 MAX_SPREAD_PRICE = 0.001
+
+
+def max_spread_price():
+    """Spread cap as a fraction of price (env MT5_MAX_SPREAD_PRICE, from 0.0001 to 0.01); invalid -> default."""
+    import os
+    try:
+        value = float(os.environ.get('MT5_MAX_SPREAD_PRICE', MAX_SPREAD_PRICE))
+    except ValueError:
+        return MAX_SPREAD_PRICE
+    return value if 0.0001 <= value <= 0.01 else MAX_SPREAD_PRICE
 
 
 def closed_bars(data, interval, now):
@@ -44,9 +55,10 @@ def _stale(bars, interval, quote):
 
 
 def _spread_reason(spread, atr, price, interval):
-    if spread > MAX_SPREAD_ATR * atr or spread > MAX_SPREAD_PRICE * price:
+    cap = max_spread_price()
+    if spread > MAX_SPREAD_ATR * atr or spread > cap * price:
         return (f'Abnormal spread {spread:g} (limits: {MAX_SPREAD_ATR:g} x ATR14 = {MAX_SPREAD_ATR * atr:.5g}, '
-                f'{MAX_SPREAD_PRICE:.1%} of price = {MAX_SPREAD_PRICE * price:.5g}) on {interval}: suspended.')
+                f'{cap:.2%} of price = {cap * price:.5g}, MT5_MAX_SPREAD_PRICE) on {interval}: suspended.')
     return None
 
 

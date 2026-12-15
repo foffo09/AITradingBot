@@ -253,6 +253,19 @@ def test_live_tick_replaces_the_stored_offset_after_a_dst_change(terminal):
     assert clock['offset_s'] == 7200 and clock['verified'] is True
 
 
+def test_dst_change_while_closed_keeps_the_stored_offset_unverified_and_signals_blocked(terminal):
+    """Known limit (docs/MT5_TIME.md): no live tick and no crypto after a DST change -> the stored summer offset
+    places history one hour off, but it is marked unverified, quotes stay N/D and signals stay blocked."""
+    reader, state = terminal
+    _closed(state, 7200)  # server already on winter time, no symbol ticking
+    reader.connect(_stored(10800))
+    clock = reader.market_data('XAUUSD', '1Hour').attrs['clock']
+    assert clock['offset_s'] == 10800 and clock['verified'] is False
+    assert not mt5_readonly.clock_ok_for_signals(clock)
+    with pytest.raises(mt5_readonly.MT5ReadError):
+        reader.latest_quote('XAUUSD')
+
+
 def test_tick_that_stops_after_calibration_is_stale_not_reused(terminal):
     reader, state = terminal
     state.server_offset_s = 3600
@@ -571,3 +584,31 @@ def test_wrong_password_reports_the_mt5_code_and_hint(terminal):
 def test_login_rejects_incomplete_input_before_touching_the_terminal(terminal, args):
     reader, state = terminal
     assert reader.login(*args)['status'] == 'unavailable' and state.logins == []
+
+
+def test_real_account_is_refused_along_the_whole_flow(terminal):
+    """Chiusura V1, 4.3: a real account is never read — start-up attach, manual login, quotes, bars, risk inputs.
+    The MetaTrader5 package has no logout call, so the terminal stays on that account and the message says so."""
+    reader, state = terminal
+    state.account.trade_mode = 2  # ACCOUNT_TRADE_MODE_REAL
+    state.account.server = 'TenTrade-Live'
+    attach = reader.connect()  # what the start-up attach runs
+    assert attach['status'] != 'connected' and reader._module is None
+    assert reader.snapshot()['account'] is None
+    for read in (lambda: reader.latest_quote('XAUUSD'), lambda: reader.market_data('XAUUSD', '1Day'),
+                 lambda: reader.risk_inputs('XAUUSD')):
+        with pytest.raises(mt5_readonly.MT5ReadError):
+            read()
+    state.logins.clear()
+    outcome = reader.login(456, 'pw', 'TenTrade-Server')
+    assert outcome['status'] == 'unavailable' and state.logins == [], 'an active real account is never switched'
+    assert 'switch to a Demo account' in outcome['reason']
+
+
+def test_the_owners_demo_server_name_is_accepted(terminal):
+    """No server-name filter exists: TenTrade-Server is accepted because the account is Demo, nothing else."""
+    reader, state = terminal
+    demo = _empty_terminal(state)
+    state.login_account = SimpleNamespace(**{**vars(demo), 'server': 'TenTrade-Server'})
+    assert reader.login(123, 'pw', 'TenTrade-Server')['status'] == 'connected'
+    assert state.logins[-1][1] == 'TenTrade-Server'

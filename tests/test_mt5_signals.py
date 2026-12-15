@@ -153,4 +153,13 @@ def test_spread_spike_blocks_even_when_atr_is_large():
     """Review 14 Dec: on 1Day/1Week 0.5 x ATR is huge; the 0.1%-of-price cap still catches a rollover spike."""
     assert mt5_signals._spread_reason(0.5, atr=60.0, price=2000.0, interval='1Day') is None
     reason = mt5_signals._spread_reason(4.0, atr=60.0, price=2000.0, interval='1Day')  # 4.0 < 30 (0.5 x ATR) but > 2.0
-    assert reason and '0.1% of price' in reason
+    assert reason and '0.10% of price' in reason
+
+
+@pytest.mark.parametrize('env,expected', [(None, 0.001), ('0.002', 0.002), ('0.5', 0.001), ('0', 0.001), ('abc', 0.001)])
+def test_spread_cap_is_configurable_within_safe_bounds(monkeypatch, env, expected):
+    if env is None:
+        monkeypatch.delenv('MT5_MAX_SPREAD_PRICE', raising=False)
+    else:
+        monkeypatch.setenv('MT5_MAX_SPREAD_PRICE', env)
+    assert mt5_signals.max_spread_price() == expected

@@ -315,7 +315,8 @@ class MT5ReadOnly:
             except MT5ReadError:
                 module.shutdown()
                 return {'status': 'unavailable', 'phase': 'account', 'mt5_error': None, 'elapsed_ms': round((time.monotonic() - started) * 1000),
-                        'reason': 'The account is not a Demo account: refused. Switch MetaTrader 5 back to a Demo account; nothing was read.'}
+                        'reason': 'The account is not a Demo account: refused, nothing was read. MetaTrader 5 stays signed in to it '
+                                      '(the MT5 API has no logout): switch it back to a Demo account in MetaTrader 5 now.'}
             module.shutdown()
         except Exception as error:
             try:

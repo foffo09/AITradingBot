@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Refuses the push unless the full suite is green (contratto chiusura V1, 2.7 and 4.9).
+# Enable once per checkout:  git config extensions.worktreeConfig true && git config --worktree core.hooksPath .githooks
+set -euo pipefail
+if ! "$(git rev-parse --show-toplevel)/scripts/verifica.sh" > /tmp/aitb-pre-push.log 2>&1; then
+  tail -30 /tmp/aitb-pre-push.log >&2
+  echo "PUSH RIFIUTATO: suite non verde (log completo in /tmp/aitb-pre-push.log)." >&2
+  exit 1
+fi

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 from pathlib import Path
 import platform
 import subprocess
@@ -31,6 +32,9 @@ def build_command(output: Path) -> list[str]:
             '--hidden-import', 'uvicorn.protocols.http.h11_impl', '--hidden-import', 'uvicorn.lifespan.on',
             '--hidden-import', 'src.strategy.service', '--hidden-import', 'MetaTrader5',
             '--collect-data', 'exchange_calendars', '--collect-data', 'pandas_market_calendars',
+            # Owner limits and event traffic light: without them the risk check would block (fail safe).
+            '--add-data', f"{ROOT / 'config' / 'risk_limits.json'}{os.pathsep}config",
+            '--add-data', f"{ROOT / 'config' / 'eventi.json'}{os.pathsep}config",
             '--exclude-module', 'streamlit', '--exclude-module', 'matplotlib',
             # Local JSON/OHLC routes do not use image codecs or Arrow serialization.
             '--exclude-module', 'PIL', '--exclude-module', 'pyarrow',

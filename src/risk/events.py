@@ -1,5 +1,5 @@
 """Event traffic light from an owner-edited local file: OPERARE / PRUDENZA / BLOCCO. Read-only input to the risk
-check and the signals; it never sends, sizes or modifies orders. An unreadable file is treated as BLOCCO."""
+check and the signals; it never sends, sizes or modifies orders. A missing or unreadable file is treated as BLOCCO."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -22,8 +22,8 @@ def traffic_light(path: Path = EVENTS_FILE, now: datetime | None = None) -> dict
     now = now or datetime.now(timezone.utc)
     try:
         data = json.loads(Path(path).read_text(encoding='utf-8'))
-    except FileNotFoundError:
-        return {'level': 'OPERARE', 'reason': 'No events file: no restriction from events.', 'active': []}
+    except FileNotFoundError:  # fail safe: a deleted or not-shipped file must not mean "no events"
+        return {'level': 'BLOCCO', 'reason': f'Events file {Path(path).name} missing: blocked until it is restored.', 'active': []}
     except (OSError, ValueError):
         return {'level': 'BLOCCO', 'reason': f'Events file {Path(path).name} unreadable or invalid JSON: blocked until fixed.', 'active': []}
     try:

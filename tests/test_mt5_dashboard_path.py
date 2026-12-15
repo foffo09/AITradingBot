@@ -261,3 +261,20 @@ def test_risk_check_needs_a_live_quote_and_sizes_on_the_widest_signal_stop(app, 
     from src.strategy.levels import plan_levels
     buy_stop = plan_levels(closed, 'BUY', 2010.0, 0.25)['stop_distance']
     assert buy_stop > atr_stop + 10 and body['inputs']['stop_distance'] == pytest.approx(buy_stop)
+
+
+def test_real_account_blocks_signals_and_risk_through_the_api(app, monkeypatch):
+    """Chiusura V1, 4.3: with a real account the worker refuses every read, so no signal and no lot is produced."""
+    c, _ = app
+    refused = MT5ReadError('Only a verified Demo terminal account is allowed; real or unknown accounts are blocked.')
+
+    def deny(self, *args):
+        raise refused
+    for name in ('market_data', 'risk_inputs', 'latest_quote'):
+        monkeypatch.setattr(MT5Process, name, deny)
+    monkeypatch.setattr(MT5Process, 'state', property(lambda self: 'unavailable'))
+    signals = c.get('/api/v1/signals/mt5?symbol=XAUUSD&interval=1Hour').json()
+    assert signals['status'] != 'ready' and signals['signals'] == [] and signals['order_submission'] == 'disabled'
+    risk = c.get('/api/v1/risk/mt5?symbol=XAUUSD&interval=1Hour').json()
+    assert risk['ok'] is False and risk['lots'] is None and 'Demo' in risk['reason']
+    assert c.get('/api/v1/state?context=mt5').json()['automation']['state'] == 'STOPPED'

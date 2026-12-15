@@ -103,3 +103,17 @@ def test_no_session_token_or_password_in_logs(tmp_path, monkeypatch, caplog):
     logged = caplog.text + ''.join(path.read_text(errors='replace') for path in tmp_path.rglob('*.log'))
     assert token and token not in logged
     assert 'pw-in-log-check' not in logged
+
+
+def test_rate_limiter_memory_is_bounded():
+    """4.8: one fixed table for the process (no per-client keys) and at most `limit` timestamps per limiter."""
+    now = [0.0]
+    limiter = rate_limit.RateLimiter(5, 300, clock=lambda: now[0])
+    for step in range(100_000):
+        now[0] = step * 0.001
+        limiter.allow()
+    assert len(limiter._hits) <= 5
+    table = rate_limit.limiters()
+    for path in ('/api/v1/a', '/api/v1/b?x=1', '/api/v1/connections/mt5/login', '/x/y'):
+        rate_limit.match(table, path)
+    assert set(table) == set(rate_limit.LIMITS)
