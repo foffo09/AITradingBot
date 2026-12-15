@@ -1290,6 +1290,7 @@ export default function App() {
   };
   const contextChosen = useRef(false);
   const contextRef = useRef(context);
+  const firstMarketRequest = useRef(true);
   useEffect(() => { contextRef.current = context; }, [context]);
   const [mt5Status, setMt5Status] = useState("N/D");
   const [events, setEvents] = useState<{level: string; reason: string} | null>(null);
@@ -1419,11 +1420,14 @@ export default function App() {
       setLastRefresh(new Date().toISOString());
       setLoading(false);
     }
-    void load();
+    const debounceDelay = firstMarketRequest.current ? 0 : 250;
+    firstMarketRequest.current = false;
+    const initialLoad = window.setTimeout(() => void load(), debounceDelay);
     const timer = window.setInterval(() => void load(), 15000);
     return () => {
       active = false;
       controller.abort();
+      window.clearTimeout(initialLoad);
       window.clearInterval(timer);
     };
   }, [context, symbol, interval, revision]);
@@ -1452,6 +1456,19 @@ export default function App() {
     context === "mt5" && market !== null && verifiedPriceCurrency === null
       ? "Valuta del prezzo N/D: l'API MT5 non restituisce un metadata.price_currency valido; la valuta del conto non identifica quella dello strumento."
       : null;
+  const marketLoading = (loading && market === null) || market?.status === "loading";
+  const marketUnavailableReason =
+    errors.market ??
+    errors.session ??
+    (market && market.status !== "ready" && market.status !== "loading"
+      ? market.reason?.trim() || "Il servizio non ha restituito dati di mercato."
+      : market?.status === "ready" && market.bars.length === 0
+        ? market.reason?.trim() || "Il servizio non ha restituito barre."
+        : null);
+  const marketLoadingMessage =
+    market?.status === "loading"
+      ? ""
+      : "Caricamento dello storico in corso. Nessuna candela viene inventata.";
   const volumeUnit = context === "mt5" ? "tick" : "unità";
   const proposalExpiry = typeof proposal?.expires_at === "string" ? Date.parse(proposal.expires_at) : NaN;
   // Same gate as the signal panel: only a live, validated BUY/SELL proposal is drawn, as dashed theoretical lines.
@@ -1554,14 +1571,13 @@ export default function App() {
         <span>Quota: {instant(market?.quote?.timestamp)}</span>
         <span>Fonte quota: {text(market?.quote?.source)}</span>
       </div>
-      {errors.market && <ErrorNote>{errors.market}</ErrorNote>}
+      {market?.status === "ready" && market.reason && <p className="notice">{market.reason}</p>}
       {market?.status === "loading" && (
         <p className="notice" role="status">
-          Scaricamento dello storico in corso dal server del broker: nuovo tentativo automatico al prossimo aggiornamento.
-          Nessuna candela viene inventata nel frattempo.
+          Scaricamento dello storico in corso: {market.reason?.trim() || "attesa del servizio locale"}.
+          Nessuna candela viene inventata.
         </p>
       )}
-      {market?.reason && <p className="notice">{market.reason}</p>}
       <MarketChart
         bars={market?.bars ?? []}
         indicators={market?.indicators}
@@ -1571,6 +1587,9 @@ export default function App() {
         priceDigits={market?.metadata?.price_digits}
         volumeUnit={volumeUnit}
         levels={chartLevels}
+        loading={marketLoading}
+        loadingMessage={marketLoadingMessage}
+        unavailableReason={marketUnavailableReason}
       />
       <p className="metadata">
         Acquisizione storico: {instant(market?.as_of)} · Qualità: {text(market?.metadata?.quality)}

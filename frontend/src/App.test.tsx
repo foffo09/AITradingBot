@@ -113,6 +113,39 @@ describe("terminale senza dati inventati", () => {
       screen.getByText(/Le operazioni Paper e MT5 sono in sola lettura/),
     ).toBeInTheDocument();
   });
+  it("accorpa i cambi rapidi di timeframe e annulla la richiesta precedente", async () => {
+    const base = fetcher.getMockImplementation()!;
+    const marketRequests: { url: string; signal?: AbortSignal | null }[] = [];
+    fetcher.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/market")) {
+        const signal = init?.signal;
+        marketRequests.push({ url: String(url), signal });
+        if (marketRequests.length === 1) {
+          return new Promise<Response>((_resolve, reject) => {
+            signal?.addEventListener(
+              "abort",
+              () => reject(new DOMException("Aborted", "AbortError")),
+              { once: true },
+            );
+          });
+        }
+      }
+      return base(url, init);
+    });
+    render(<App />);
+    const interval = screen.getByLabelText("Intervallo");
+    fireEvent.change(interval, { target: { value: "5Min" } });
+    fireEvent.change(interval, { target: { value: "15Min" } });
+    fireEvent.change(interval, { target: { value: "30Min" } });
+
+    await waitFor(() => expect(marketRequests).toHaveLength(1), { timeout: 2000 });
+    expect(marketRequests[0].url).toContain("interval=30Min");
+
+    fireEvent.change(interval, { target: { value: "1Hour" } });
+    expect(marketRequests[0].signal?.aborted).toBe(true);
+    await waitFor(() => expect(marketRequests).toHaveLength(2), { timeout: 2000 });
+    expect(marketRequests[1].url).toContain("interval=1Hour");
+  });
   it("invia backtest esplicito al motore senza esporre trading", async () => {
     fetcher.mockImplementation(
       async (url: string, init: RequestInit) =>

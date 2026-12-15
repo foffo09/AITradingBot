@@ -118,6 +118,38 @@ it("usa la valuta prezzo dichiarata per indicatori prezzo senza unità specifica
   expect(screen.getByRole("checkbox", { name: /RSI 14 · EWM · index/ })).toBeInTheDocument();
 });
 
+it("mantiene il riquadro fisso e nasconde barre obsolete in caricamento o timeout", () => {
+  stub.createChart.mockClear();
+  const { container, rerender } = render(
+    <MarketChart
+      bars={[bar]}
+      identity="mt5/XAUUSD/1Day"
+      theme="dark"
+      loading
+    />,
+  );
+  const frame = container.querySelector(".chart-frame");
+
+  expect(frame).toHaveStyle({ height: "390px" });
+  expect(screen.getByRole("status")).toHaveTextContent("Caricamento delle candele");
+  expect(screen.queryByText("102")).not.toBeInTheDocument();
+  expect(stub.createChart).not.toHaveBeenCalled();
+
+  rerender(
+    <MarketChart
+      bars={[bar]}
+      identity="mt5/XAUUSD/1Day"
+      theme="dark"
+      unavailableReason="Timeout del servizio locale."
+    />,
+  );
+
+  expect(frame).toHaveStyle({ height: "390px" });
+  expect(screen.getByRole("alert")).toHaveTextContent("Dati non disponibili: Timeout del servizio locale.");
+  expect(screen.queryByText("102")).not.toBeInTheDocument();
+  expect(stub.createChart).not.toHaveBeenCalled();
+});
+
 it("disegna ingresso, stop e target teorici solo se la proposta è passata", () => {
   stub.candle.createPriceLine.mockClear();
   const { rerender } = render(<MarketChart bars={[bar]} identity="demo/AAPL/1Day" theme="dark" />);
@@ -143,7 +175,7 @@ it.each([
   (_label, timeframe) => {
     stub.createChart.mockClear();
     stub.panes.forEach((pane) => pane.setHeight.mockClear());
-    const { unmount } = render(
+    const { container, unmount } = render(
       <MarketChart
         bars={[bar]}
         identity={`demo/AAPL/${timeframe}`}
@@ -156,6 +188,7 @@ it.each([
       height: 390,
       autoSize: true,
     });
+    expect(container.querySelector(".chart-frame")).toHaveStyle({ height: "390px" });
     expect(stub.panes[0].setHeight).toHaveBeenLastCalledWith(290);
     expect(stub.panes[1].setHeight).toHaveBeenLastCalledWith(100);
     unmount();

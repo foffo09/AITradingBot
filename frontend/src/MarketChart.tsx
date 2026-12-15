@@ -11,6 +11,9 @@ import {
 import type { Bar, Indicator } from "./api";
 import { instant, number, price, priceDigits } from "./format";
 
+const CHART_HEIGHT = 390;
+const EMPTY_BARS: Bar[] = [];
+
 // shortcut: exponent notation (e.g. 1.5e-7) counts only mantissa decimals; fine while MT5/demo declare digits.
 const decimals = (value: number) => {
   const [, fraction = ""] = String(value).split("e")[0].split(".");
@@ -26,6 +29,9 @@ export default function MarketChart({
   volumeUnit = "unità",
   indicators = EMPTY_INDICATORS,
   levels = null,
+  loading = false,
+  loadingMessage,
+  unavailableReason = null,
 }: {
   /** Theoretical proposal levels (never an order); omitted when the proposal is not actionable. */
   levels?: { side: string; entry: unknown; stop_loss: unknown; take_profit: unknown } | null;
@@ -36,7 +42,11 @@ export default function MarketChart({
   priceUnit?: string;
   priceDigits?: unknown;
   volumeUnit?: string;
+  loading?: boolean;
+  loadingMessage?: string;
+  unavailableReason?: string | null;
 }) {
+  const visibleBars = loading || unavailableReason ? EMPTY_BARS : bars;
   const host = useRef<HTMLDivElement>(null),
     chart = useRef<IChartApi | null>(null),
     ranges = useRef(new Map<string, { from: number; to: number }>());
@@ -45,12 +55,12 @@ export default function MarketChart({
   );
   const [enabled, setEnabled] = useState<string[]>([]);
   // Declared instrument precision; otherwise the decimals actually present in the closes (max 8).
-  const digits = priceDigits(declaredDigits) ?? Math.min(8, Math.max(0, ...bars.map((b) => decimals(b.close))));
+  const digits = priceDigits(declaredDigits) ?? Math.min(8, Math.max(0, ...visibleBars.map((b) => decimals(b.close))));
   useEffect(() => {
-    if (!host.current || !bars.length) return;
+    if (!host.current || !visibleBars.length) return;
     const light = theme === "light";
     const c = createChart(host.current, {
-      height: 390,
+      height: CHART_HEIGHT,
       autoSize: true,
       layout: {
         background: {
@@ -77,7 +87,7 @@ export default function MarketChart({
       wickDownColor: "#f3778d",
       borderVisible: false,
     });
-    candle.setData(bars.map((b) => ({ ...b, time: b.time as UTCTimestamp })));
+    candle.setData(visibleBars.map((b) => ({ ...b, time: b.time as UTCTimestamp })));
     if (levels) {
       for (const [key, title, color] of [["entry", `Proposta ${levels.side} · ingresso`, "#60a5fa"], ["stop_loss", "Stop loss teorico", "#f3778d"], ["take_profit", "Take profit teorico", "#35c6a4"]] as const) {
         const value = levels[key];
@@ -91,7 +101,7 @@ export default function MarketChart({
       1,
     );
     volume.setData(
-      bars.map((b) => ({
+      visibleBars.map((b) => ({
         time: b.time as UTCTimestamp,
         value: b.volume,
         color: b.close >= b.open ? "#35c6a46b" : "#f3778d6b",
@@ -126,11 +136,11 @@ export default function MarketChart({
       c.remove();
       chart.current = null;
     };
-  }, [bars, identity, theme, indicators, enabled, digits, levels]);
+  }, [visibleBars, identity, theme, indicators, enabled, digits, levels]);
   const current =
     (hover?.identity === identity
-      ? bars.find((bar) => bar.time === hover.time)
-      : undefined) ?? bars.at(-1);
+      ? visibleBars.find((bar) => bar.time === hover.time)
+      : undefined) ?? visibleBars.at(-1);
   const zoom = (factor: number) => {
     const scale = chart.current?.timeScale(),
       range = scale?.getVisibleLogicalRange();
@@ -143,6 +153,15 @@ export default function MarketChart({
       });
     }
   };
+  const chartMessage = loading
+    ? loadingMessage ?? "Caricamento delle candele in corso. Nessuna candela viene inventata."
+    : unavailableReason
+      ? `Dati non disponibili: ${unavailableReason}`
+      : visibleBars.length
+        ? null
+        : "Nessuna barra disponibile. Nessun grafico sintetico di fallback.";
+  const visibleChartMessage = chartMessage || null;
+  const chartMessageRole = loading ? "status" : unavailableReason ? "alert" : "status";
   const indicatorUnit = (indicator: Indicator) => {
     const declared = indicator.unit.trim();
     if (declared && declared !== "N/D") return declared;
@@ -179,37 +198,36 @@ export default function MarketChart({
         <div className="button-group">
           <button
             onClick={() => zoom(0.7)}
-            disabled={!bars.length}
+            disabled={!visibleBars.length}
             aria-label="Ingrandisci grafico"
           >
             ＋
           </button>
           <button
             onClick={() => zoom(1.4)}
-            disabled={!bars.length}
+            disabled={!visibleBars.length}
             aria-label="Riduci grafico"
           >
             −
           </button>
           <button
             onClick={() => chart.current?.timeScale().fitContent()}
-            disabled={!bars.length}
+            disabled={!visibleBars.length}
           >
             Adatta
           </button>
         </div>
       </div>
-      <div
-        ref={host}
-        className="chart"
-        role="img"
-        aria-label={`Candlestick e volume. Ultima barra ${instant(current?.time)}. Prezzi ${priceUnit}; volume ${volumeUnit}. Zoom con rotella e trascinamento.`}
-      />
-      {!bars.length && (
-        <p className="empty">
-          Nessuna barra disponibile. Nessun grafico sintetico di fallback.
-        </p>
-      )}
+      <div className="chart-frame" style={{ height: CHART_HEIGHT }}>
+        <div
+          ref={host}
+          className="chart"
+          role="img"
+          aria-hidden={visibleChartMessage ? true : undefined}
+          aria-label={`Candlestick e volume. Ultima barra ${instant(current?.time)}. Prezzi ${priceUnit}; volume ${volumeUnit}. Zoom con rotella e trascinamento.`}
+        />
+        {visibleChartMessage && <p className="chart-state" role={chartMessageRole}>{visibleChartMessage}</p>}
+      </div>
       <div className="chart-foot">
         <span>
           Prezzi {priceUnit} · Volume in {volumeUnit} · Trascina per navigare
