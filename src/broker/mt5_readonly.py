@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import importlib
 import math
+import re
 from numbers import Integral, Real
 import subprocess
 import sys
@@ -497,12 +498,20 @@ class MT5ReadOnly:
                 raise MT5ReadError('Terminal bars contain invalid OHLCV or timestamps.')
             data['is_synthetic'] = False
             try:
-                digits = terminal.symbol_info(symbol).digits
+                info = terminal.symbol_info(symbol)
             except Exception:
-                digits = None
+                info = None
+            digits, profit = getattr(info, 'digits', None), getattr(info, 'currency_profit', None)
             # Broker-declared quote precision (EURUSD 5, USDJPY 3); absent or odd values stay unknown.
             price_digits = digits if isinstance(digits, Integral) and not isinstance(digits, bool) and 0 <= digits <= 10 else None
-            data.attrs.update(source=f'{SOURCE} (broker bars; tick volume)', quality='real', volume_unit='ticks', interval=interval, fetched_at=pd.Timestamp.now(tz='UTC').isoformat(), price_digits=price_digits, clock=clock)
+            # Prices are quoted in the symbol's profit currency as the terminal declares it (XAUUSD -> USD), never
+            # deduced from the symbol name or the account currency.
+            price_currency = profit if isinstance(profit, str) and re.fullmatch(r'[A-Z]{3}', profit) else None
+            data.attrs.update(source=f'{SOURCE} (broker bars; tick volume)', quality='real', volume_unit='ticks', interval=interval,
+                              fetched_at=pd.Timestamp.now(tz='UTC').isoformat(), price_digits=price_digits, clock=clock,
+                              price_currency=price_currency,
+                              price_currency_source='MetaTrader 5 symbol_info.currency_profit' if price_currency else
+                              'N/D: the terminal did not declare the symbol profit currency')
             return data
         except MT5ReadError:
             raise

@@ -612,3 +612,16 @@ def test_the_owners_demo_server_name_is_accepted(terminal):
     state.login_account = SimpleNamespace(**{**vars(demo), 'server': 'TenTrade-Server'})
     assert reader.login(123, 'pw', 'TenTrade-Server')['status'] == 'connected'
     assert state.logins[-1][1] == 'TenTrade-Server'
+
+
+def test_price_currency_comes_only_from_the_terminal(terminal):
+    """richieste-backend.md: metadata.price_currency from symbol_info.currency_profit, else N/D with the reason."""
+    reader, state = terminal
+    reader.connect()
+    attrs = reader.market_data('XAUUSD', '1Day').attrs
+    assert attrs['price_currency'] is None and attrs['price_currency_source'].startswith('N/D')  # fixture declares none
+    state.symbol = SimpleNamespace(digits=2, currency_profit='USD')
+    attrs = reader.market_data('XAUUSD', '1Day').attrs
+    assert attrs['price_currency'] == 'USD' and 'currency_profit' in attrs['price_currency_source']
+    state.symbol = SimpleNamespace(digits=2, currency_profit='usd ')
+    assert reader.market_data('XAUUSD', '1Day').attrs['price_currency'] is None

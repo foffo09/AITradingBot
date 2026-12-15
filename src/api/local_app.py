@@ -439,7 +439,7 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
                     quote_error = (f"Historical bars placed in UTC with the server offset last measured {clock['measured_at']} "
                                    '(not verified now: no live tick, market closed); signals blocked.')
                 result.update(status='ready', reason=quote_error or ('Synthetic data, not a broker price.' if context in paths else 'Historical bars; feed coverage and freshness require verification.'), metadata=dict(data.attrs), source=data.attrs['source'], as_of=data.attrs.get('fetched_at', pd.Timestamp.now(tz='UTC').isoformat()), bars=[{'time': int(pd.Timestamp(row.timestamp).timestamp()), **{key: float(getattr(row, key)) for key in ('open', 'high', 'low', 'close', 'volume')}} for row in data.itertuples()])
-                result['indicators'] = _indicators(data, 'N/D' if context == 'mt5' else 'USD')
+                result['indicators'] = _indicators(data, (data.attrs.get('price_currency') or 'N/D') if context == 'mt5' else 'USD')
                 if context == 'paper':
                     try:
                         result['quote'] = paper.get_latest_quote(symbol)

@@ -12,3 +12,8 @@ Richiesta:
 - Non dedurre valuta o unita dalla valuta del conto, dal nome del simbolo o da convenzioni del broker.
 
 Il frontend usa un `metadata.price_currency` valido quando presente. In sua assenza mostra `N/D` con il motivo e non sostituisce il dato con la valuta del conto.
+
+**Risposta (Claude Code, 15/12):** fatto.
+- `metadata.price_currency` = `symbol_info.currency_profit` dichiarato dal terminale (es. XAUUSD → USD), solo se è un codice ISO di 3 lettere maiuscole. Altrimenti `null`, con il motivo in `metadata.price_currency_source`.
+- Le unità di SMA, EMA, Bollinger, MACD e ATR seguono quella valuta; senza valuta dichiarata restano `N/D`. RSI e Stocastico restano `index`.
+- Test: `test_price_currency_comes_only_from_the_terminal`, `test_mt5_indicator_units_follow_the_verified_price_currency`.

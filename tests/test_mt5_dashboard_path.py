@@ -278,3 +278,20 @@ def test_real_account_blocks_signals_and_risk_through_the_api(app, monkeypatch):
     risk = c.get('/api/v1/risk/mt5?symbol=XAUUSD&interval=1Hour').json()
     assert risk['ok'] is False and risk['lots'] is None and 'Demo' in risk['reason']
     assert c.get('/api/v1/state?context=mt5').json()['automation']['state'] == 'STOPPED'
+
+
+def test_mt5_indicator_units_follow_the_verified_price_currency(app, monkeypatch):
+    c, _ = app
+
+    def bars(self, symbol, interval):
+        data = _bars()
+        data.attrs.update(price_currency='USD', price_currency_source='MetaTrader 5 symbol_info.currency_profit')
+        return data
+    monkeypatch.setattr(MT5Process, 'market_data', bars)
+    body = c.get('/api/v1/market?context=mt5&symbol=XAUUSD&interval=1Day').json()
+    units = {row['id']: row['unit'] for row in body['indicators']}
+    assert body['metadata']['price_currency'] == 'USD'
+    assert units['sma10'] == units['macd'] == units['atr14'] == 'USD' and units['rsi14'] == 'index'
+    monkeypatch.setattr(MT5Process, 'market_data', lambda self, symbol, interval: _bars())
+    units = {row['id']: row['unit'] for row in c.get('/api/v1/market?context=mt5&symbol=XAUUSD&interval=1Day').json()['indicators']}
+    assert units['atr14'] == 'N/D', 'no declared currency: never the account currency'
