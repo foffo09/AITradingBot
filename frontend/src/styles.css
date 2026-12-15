@@ -378,6 +378,22 @@ main {
   font-size: 9px;
   line-height: 1.5;
 }
+main.overview .metrics .ds-metric-card {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent-bg) 30%, var(--surface)),
+    var(--surface) 56%
+  );
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+}
+main.overview .metrics .ds-metric-card__value {
+  font-size: clamp(22px, 1.8vw, 28px);
+  font-weight: 650;
+}
+main.overview .market-panel .quote-row strong {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
 .ds-collapsible {
   margin-bottom: 22px;
 }
@@ -856,25 +872,45 @@ footer {
     width: 100%;
   }
   .topbar {
+    flex-direction: column;
+    align-items: stretch;
     height: auto;
     padding: 13px 18px;
     gap: 9px;
     flex-wrap: wrap;
   }
   .top-controls {
+    width: 100%;
     gap: 8px;
   }
   .topbar .ds-safety-bar {
-    align-items: center;
-    flex-direction: row;
-  }
-  .topbar .ds-safety-bar__start {
-    flex-wrap: wrap;
-    justify-content: flex-start;
+    align-items: stretch;
+    flex-direction: column;
     gap: 8px;
   }
+  .topbar .ds-safety-bar__start {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    justify-content: stretch;
+    gap: 8px;
+  }
+  .topbar .context-label {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+  .topbar .ds-safety-bar__start .ds-status-badge {
+    min-width: 0;
+    width: 100%;
+    white-space: normal;
+  }
   .topbar .ds-safety-bar__end {
-    margin-left: auto;
+    width: 100%;
+    margin: 0;
+  }
+  .topbar .ds-safety-bar__end .emergency,
+  .topbar .ds-safety-bar__end .danger {
+    width: 100%;
   }
   .breadcrumb {
     font-size: 10px;
@@ -943,10 +979,22 @@ footer {
     gap: 14px;
   }
   .market-selectors {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
     gap: 8px;
   }
-  .market-selectors select {
-    max-width: 160px;
+  .market-selectors label:first-child {
+    grid-column: 1 / -1;
+  }
+  .market-selectors label {
+    min-width: 0;
+  }
+  .market-selectors select,
+  .market-selectors input {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
   }
   .market-panel .panel-heading > .market-selectors {
     width: 100%;

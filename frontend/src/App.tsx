@@ -1754,7 +1754,7 @@ export default function App() {
             end={<EmergencyStop context={context} onDone={refresh} />}
           />
         </header>
-        <main id="main-content">
+        <main id="main-content" className={page === "Panoramica" ? "overview" : undefined}>
           <div className="page-heading">
             <div>
               <span className="eyebrow">
