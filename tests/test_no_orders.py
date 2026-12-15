@@ -24,14 +24,14 @@ def _sources():
 
 
 def test_no_mt5_trading_call_anywhere():
-    found = {(str(path.relative_to(ROOT)), match.group(1))
+    found = {(path.relative_to(ROOT).as_posix(), match.group(1))
              for path in _sources() for match in MT5_TRADING.finditer(path.read_text(encoding='utf-8', errors='replace'))}
     assert found - ALLOWED == set(), f'MT5 trading calls are forbidden in V1: {sorted(found - ALLOWED)}'
     assert ALLOWED == set()
 
 
 def test_the_scan_reaches_the_mt5_modules():
-    scanned = {str(path.relative_to(ROOT)) for path in _sources()}
+    scanned = {path.relative_to(ROOT).as_posix() for path in _sources()}
     assert {'src/broker/mt5_readonly.py', 'src/broker/mt5_process.py', 'src/api/local_app.py'} <= scanned
 
 
