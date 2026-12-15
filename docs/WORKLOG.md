@@ -1,5 +1,18 @@
 # Registro del lavoro
 
+## 15 dicembre — correzioni C5/C6 in verifica
+
+Riprodotto C5: il frontend inviava `context=mt5`, ma `AutomationInput` accettava solo i contesti locali demo/simulation,
+causando HTTP 422. L'API ora ammette MT5 esclusivamente per `stop`; lo stop ripetuto conferma `STOPPED` e
+`execution_enabled=false`. Aggiunti test per stop MT5 idempotente, rifiuto di `start` e stop di un executor dry-run attivo.
+La UI non espone dettagli tecnici in inglese in caso di errore. In MT5 non richiede proposte e la pagina Segnali
+rimanda ai segnali analitici della Panoramica. Messaggi tecnici indicati tradotti; la tabella segnali ha scorrimento
+orizzontale interno e la barra superiore si adatta a finestre strette.
+
+Verifiche locali osservate su Windows: pytest 1118 passed, 3 skipped, 1 warning; Vitest 123 passed;
+typecheck, lint, build, Ruff, compileall e `git diff --check` completati senza errori. Il warning pytest riguarda
+`websockets.legacy` deprecato. Push, CI e ricollaudo manuale C5/C6 restano da eseguire; nessun esito manuale anticipato.
+
 ## 11-12 dicembre — Claude: storico in scaricamento, controllo del rischio MT5
 
 Collaudo del proprietario su `7b7da8e`: 9/9 PASS, 200 candele su tutti i 9 timeframe, UTC+2, residuo -0,1 s.

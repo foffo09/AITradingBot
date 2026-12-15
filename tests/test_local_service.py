@@ -354,6 +354,50 @@ def test_automation_is_explicit_offline_idempotent_and_context_isolated(tmp_path
     c.app.state.close()
 
 
+def test_mt5_emergency_stop_is_idempotent_and_dry_run_only(tmp_path):
+    c = client(tmp_path)
+    h = authorize(c)
+    response = c.post(
+        '/api/v1/automation',
+        json={'context': 'mt5', 'command': 'stop', 'request_id': str(uuid4())},
+        headers=h,
+    )
+    assert response.status_code == 200, response.text
+    state = response.json()
+    assert state['context'] == 'mt5'
+    assert state['automation']['state'] == 'STOPPED'
+    assert state['automation']['reason'] == 'Offline cycles stopped; broker writes disabled.'
+    assert state['automation']['execution_enabled'] is False
+    assert state['automation']['mode'] == 'dry-run'
+    assert state['automation']['context'] == 'mt5'
+    assert c.post(
+        '/api/v1/automation',
+        json={'context': 'mt5', 'command': 'start', 'request_id': str(uuid4())},
+        headers=h,
+    ).status_code == 422
+    repeated = c.post(
+        '/api/v1/automation',
+        json={'context': 'mt5', 'command': 'stop', 'request_id': str(uuid4())},
+        headers=h,
+    )
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json()['automation']['state'] == 'STOPPED'
+    c.app.state.close()
+
+
+def test_mt5_dry_run_stop_transitions_an_active_executor(tmp_path):
+    from src.trading.offline_executor import OfflineExecutor
+
+    executor = OfflineExecutor(tmp_path, 'mt5')
+    started = executor.command('start', str(uuid4()))
+    assert started['state'] == 'RUNNING'
+    assert started['execution_enabled'] is False
+    stopped = executor.command('stop', str(uuid4()))
+    assert stopped['state'] == 'STOPPED'
+    assert stopped['execution_enabled'] is False
+    executor.close()
+
+
 def test_definitive_risk_rejection_is_distinct_from_idempotency_conflict(tmp_path):
     c = client(tmp_path)
     h = authorize(c)

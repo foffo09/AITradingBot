@@ -83,7 +83,7 @@ class Mt5LoginInput(BaseModel):
 
 class AutomationInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    context: LocalContext
+    context: Literal['demo', 'simulation', 'mt5']
     command: Literal['start', 'pause', 'stop', 'cycle']
     request_id: UUID
 
@@ -589,6 +589,8 @@ def create_local_app(*, data_dir: Path, port: int, ui_dir: Path | None = None) -
 
     @app.post('/api/v1/automation', response_model=StateResponse)
     def automation(body: AutomationInput):
+        if body.context == 'mt5' and body.command != 'stop':
+            raise HTTPException(422, 'Only emergency stop is available for the MT5 context.')
         with context_lock(body.context):
             try:
                 controls[body.context].command(body.command, str(body.request_id),

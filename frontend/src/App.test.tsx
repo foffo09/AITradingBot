@@ -856,6 +856,45 @@ describe("MetaTrader 5 in sola lettura", () => {
     const call = fetcher.mock.calls.find(([url, init]) => String(url).includes("/automation") && (init as RequestInit | undefined)?.method === "POST")!;
     expect(JSON.parse(String((call[1] as RequestInit).body))).toMatchObject({context: "demo", command: "stop"});
   });
+  it("arresto d'emergenza MT5 conferma errori in italiano senza mostrare dettagli tecnici", async () => {
+    const original = fetcher.getMockImplementation()!;
+    let payload: Record<string, unknown> | null = null;
+    fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes("/automation") && init?.method === "POST") {
+        payload = JSON.parse(String(init.body));
+        return new Response(JSON.stringify({ detail: "Invalid request parameters." }), { status: 422 });
+      }
+      return original(url, init);
+    });
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    await userEvent.click(screen.getByRole("button", { name: /Arresto di emergenza/ }));
+    expect(await screen.findByText("Arresto non confermato. Verifica lo stato dell'automazione prima di proseguire.")).toBeInTheDocument();
+    expect(payload).toMatchObject({ context: "mt5", command: "stop" });
+    expect(screen.queryByText(/Invalid request parameters/)).not.toBeInTheDocument();
+  });
+  it("in MT5 la pagina Segnali rimanda ai segnali della Panoramica senza chiedere proposte", async () => {
+    const original = fetcher.getMockImplementation()!;
+    const requests: string[] = [];
+    fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+      requests.push(String(url));
+      return original(url, init);
+    });
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    await userEvent.click(screen.getByRole("button", { name: "Segnali" }));
+    expect(await screen.findByText(/In contesto MT5, i segnali per strategia sono nella Panoramica/)).toBeInTheDocument();
+    expect(requests.some((url) => url.includes("/proposal?context=mt5"))).toBe(false);
+  });
+  it("traduce in italiano il riepilogo tecnico dell'osservazione MT5", async () => {
+    withRoutes({"/state?context=mt5": {
+      ...mt5State(99.81),
+      connection: { status: "connected", reason: "Windows terminal read-only; account observation is not a broker timestamp." },
+    }});
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+    expect(await screen.findByText("Lettura del conto dal terminale Windows in sola lettura; non certifica l'orario del broker.")).toBeInTheDocument();
+  });
   it("semaforo eventi sempre visibile con il motivo", async () => {
     withRoutes({"/state?context=demo": demoState, "/events": {api_version: "1", level: "BLOCCO", reason: "BLOCCO: NFP USA until 14:00.", active: []}});
     render(<App />);
@@ -974,6 +1013,8 @@ describe("MetaTrader 5 in sola lettura", () => {
     expect(screen.getByText("NEUTRO")).toBeInTheDocument();
     expect(screen.getByText(/lotto minimo 0,01/)).toBeInTheDocument();
     expect(screen.getByText(/invio ordini disabilitato/)).toBeInTheDocument();
+    expect(screen.getByText(/1 strategia su 5 ha generato un segnale sull'ultima candela chiusa/)).toBeInTheDocument();
+    expect(screen.getByRole("table").closest(".signals-table-scroll")).toBeInTheDocument();
   });
   it("conto MT5 non leggibile: N/D, mai il capitale virtuale", async () => {
     withRoutes({"/state?context=demo": demoState, "/state?context=mt5": {...mt5State(0, null), connection: {status: "unavailable", reason: "Worker timed out."}}});

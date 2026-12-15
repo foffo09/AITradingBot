@@ -466,6 +466,21 @@ const tradeColumns = (currency: string): [string, string][] => [
 function message(error: unknown) {
   return error instanceof Error ? error.message : "Operazione non riuscita.";
 }
+function connectionMessage(reason: string | undefined) {
+  if (reason === "Windows terminal read-only; account observation is not a broker timestamp.") {
+    return "Lettura del conto dal terminale Windows in sola lettura; non certifica l'orario del broker.";
+  }
+  return reason;
+}
+function mt5SignalMessage(reason: string) {
+  const match = /^(\d+) of (\d+) strategies signal on the last closed bar; analysis only, no order is sent\.$/.exec(reason);
+  if (!match) return reason;
+  const count = Number(match[1]);
+  const total = Number(match[2]);
+  return count === 1
+    ? `1 strategia su ${total} ha generato un segnale sull'ultima candela chiusa; solo analisi, nessun ordine inviato.`
+    : `${count} strategie su ${total} hanno generato un segnale sull'ultima candela chiusa; solo analisi, nessun ordine inviato.`;
+}
 function LocalLedger({
   context,
   symbol,
@@ -773,18 +788,20 @@ function Mt5Signals({ symbol, interval, auto = false }: { symbol: string; interv
           Costi {symbol} (da MT5): spread {number(c.spread)} ({number(c.spread_points)} punti) · lotto minimo {number(c.volume_min)}
           {" "}· passo {number(c.volume_step)} · valore di un punto per lotto {number(c.point_value_per_lot)} (valuta del conto) · ATR14 {number(c.atr14)}
         </p>
-        <p role="status" className={`notice ${data.status === "ready" ? "" : "error"}`}>{data.reason} Solo analisi: invio ordini disabilitato.</p>
+        <p role="status" className={`notice ${data.status === "ready" ? "" : "error"}`}>{mt5SignalMessage(data.reason)} Solo analisi: invio ordini disabilitato.</p>
         {data.signals.length > 0 && (
-          <table className="compact">
-            <thead><tr><th>Strategia</th><th>Segnale</th><th>Prezzo</th><th>Stop loss</th><th>Take profit</th><th>Candela chiusa</th><th>Motivo</th></tr></thead>
-            <tbody>{data.signals.map((s) => (
-              <tr key={s.strategy}>
-                <td>{STRATEGY_LABEL[s.strategy] ?? s.strategy}</td><td>{DIRECTION_LABEL[s.direction]}</td>
-                <td>{number(s.price)}</td><td>{number(s.stop_loss)}</td><td>{number(s.take_profit)}</td>
-                <td>{instant(s.bar_time)}</td><td>{s.reason}</td>
-              </tr>))}
-            </tbody>
-          </table>
+          <div className="signals-table-scroll">
+            <table className="compact">
+              <thead><tr><th>Strategia</th><th>Segnale</th><th>Prezzo</th><th>Stop loss</th><th>Take profit</th><th>Candela chiusa</th><th>Motivo</th></tr></thead>
+              <tbody>{data.signals.map((s) => (
+                <tr key={s.strategy}>
+                  <td>{STRATEGY_LABEL[s.strategy] ?? s.strategy}</td><td>{DIRECTION_LABEL[s.direction]}</td>
+                  <td>{number(s.price)}</td><td>{number(s.stop_loss)}</td><td>{number(s.take_profit)}</td>
+                  <td>{instant(s.bar_time)}</td><td>{s.reason}</td>
+                </tr>))}
+              </tbody>
+            </table>
+          </div>
         )}
       </>)}
     </section>
@@ -1228,7 +1245,9 @@ function EmergencyStop({ context, onDone }: { context: Context; onDone: () => vo
       const result = await api.automation(context, "stop", crypto.randomUUID());
       setNote(result.automation.state === "STOPPED" ? "Automazione ferma" : `Automazione ${result.automation.state}`);
       onDone();
-    } catch (e) { setNote(`Arresto non confermato: ${message(e)}`); }
+    } catch {
+      setNote("Arresto non confermato. Verifica lo stato dell'automazione prima di proseguire.");
+    }
   }
   return (
     <span className="emergency">
@@ -1389,7 +1408,7 @@ export default function App() {
       const results = await Promise.allSettled([
         api.state(context, controller.signal),
         api.market(context, symbol, interval, controller.signal),
-        api.proposal(context, symbol, interval, controller.signal),
+        context === "mt5" ? Promise.resolve(null) : api.proposal(context, symbol, interval, controller.signal),
         api.instruments(context, controller.signal),
       ]);
       inFlight = false;
@@ -1785,7 +1804,7 @@ export default function App() {
           {preferenceError && <ErrorNote>{preferenceError}</ErrorNote>}
           <div className="connection-status" role="status">
             <span>
-              {state?.connection.reason ??
+              {connectionMessage(state?.connection.reason) ??
                 state?.connection.status ??
                 (loading
                   ? "Collegamento al servizio locale…"
@@ -1900,7 +1919,9 @@ export default function App() {
           {page === "Segnali" && (
             <>
               {selectMarket}
-              <ProposalPanel proposal={proposal} error={errors.proposal} />
+              {context === "mt5"
+                ? <p className="notice">In contesto MT5, i segnali per strategia sono nella Panoramica, nel riquadro “Segnali · solo analisi”. Qui non vengono prodotte proposte MT5.</p>
+                : <ProposalPanel proposal={proposal} error={errors.proposal} />}
             </>
           )}
           {page === "Portafoglio" && (
