@@ -100,6 +100,24 @@ it('mostra e disattiva le serie ricevute dal backend senza ricalcolarle', async 
   expect(toggle).not.toBeChecked();
 });
 
+it("usa la valuta prezzo dichiarata per indicatori prezzo senza unità specificata", () => {
+  render(
+    <MarketChart
+      bars={[bar]}
+      identity="mt5/XAUUSD/1Day"
+      theme="dark"
+      priceUnit="GBP"
+      indicators={[
+        {id:"sma10",label:"SMA 10",pane:"price",unit:"N/D",method:"SMA",parameters:{window:10},points:[]},
+        {id:"rsi14",label:"RSI 14",pane:"rsi",unit:"index",method:"EWM",parameters:{window:14},points:[]},
+      ]}
+    />,
+  );
+
+  expect(screen.getByRole("checkbox", { name: /SMA 10 · SMA · GBP/ })).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: /RSI 14 · EWM · index/ })).toBeInTheDocument();
+});
+
 it("disegna ingresso, stop e target teorici solo se la proposta è passata", () => {
   stub.candle.createPriceLine.mockClear();
   const { rerender } = render(<MarketChart bars={[bar]} identity="demo/AAPL/1Day" theme="dark" />);

@@ -806,6 +806,7 @@ function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: 
     typeof account?.trade_mode === "string" && account.trade_mode.trim()
       ? account.trade_mode
       : null;
+  const isVerifiedDemo = tradeMode?.toLowerCase() === "demo";
   // EUR display value: only from the broker's own fresh EUR<ccy> rate (backend), never a guessed one.
   const conversion = account?.eur_conversion && typeof account.eur_conversion === "object" ? account.eur_conversion as RecordData : null;
   const rate = typeof conversion?.rate === "number" && conversion.rate > 0 ? conversion.rate : null;
@@ -849,10 +850,10 @@ function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: 
         />
         <MetricCard
           label="Tipo conto"
-          value="N/D"
+          value={isVerifiedDemo ? "Demo" : "N/D"}
           description={
-            tradeMode === "demo"
-              ? "Demo (verificato dal terminale)"
+            isVerifiedDemo
+              ? "Modalità Demo verificata dal terminale MT5"
               : tradeMode
                 ? "N/D · modalità conto non verificata come Demo dal terminale MT5"
                 : "N/D · modalità conto non restituita dal terminale MT5"
@@ -1440,7 +1441,17 @@ export default function App() {
     : !account
       ? "conto non restituito dal contesto"
       : "campo assente o non numerico nel dato del conto";
-  const priceCurrency = context === "mt5" ? "valuta strumento N/D" : "USD";
+  const metadataPriceCurrency = market?.metadata?.price_currency;
+  const verifiedPriceCurrency =
+    typeof metadataPriceCurrency === "string" &&
+    /^[A-Z]{3}$/.test(metadataPriceCurrency.trim())
+      ? metadataPriceCurrency.trim()
+      : null;
+  const priceCurrency = context === "mt5" ? verifiedPriceCurrency ?? "N/D" : "USD";
+  const priceCurrencyMissingReason =
+    context === "mt5" && market !== null && verifiedPriceCurrency === null
+      ? "Valuta del prezzo N/D: l'API MT5 non restituisce un metadata.price_currency valido; la valuta del conto non identifica quella dello strumento."
+      : null;
   const volumeUnit = context === "mt5" ? "tick" : "unità";
   const proposalExpiry = typeof proposal?.expires_at === "string" ? Date.parse(proposal.expires_at) : NaN;
   // Same gate as the signal panel: only a live, validated BUY/SELL proposal is drawn, as dashed theoretical lines.
@@ -1529,6 +1540,9 @@ export default function App() {
         </div>
         {selectMarket}
       </div>
+      {priceCurrencyMissingReason && (
+        <p className="notice" role="note">{priceCurrencyMissingReason}</p>
+      )}
       <div className="quote-row">
         <strong>{price(market?.bars.at(-1)?.close, market?.metadata?.price_digits, priceCurrency)}</strong>
         <span>Ultimo close storico</span>

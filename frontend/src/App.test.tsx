@@ -450,7 +450,7 @@ it("conserva valuta e unità MT5 e mostra i campi terminale disponibili", async 
   expect(screen.getByText("95")).toBeInTheDocument();
   expect(screen.getByText("10")).toBeInTheDocument();
   expect(screen.getByText("P/L · EUR")).toBeInTheDocument();
-  expect(screen.getByText("Prezzo · valuta strumento N/D")).toBeInTheDocument();
+  expect(screen.getByText("Prezzo · N/D")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Backtesting" }));
   await userEvent.click(
     screen.getByRole("button", { name: "Esegui backtest" }),
@@ -742,6 +742,9 @@ describe("MetaTrader 5 in sola lettura", () => {
     expect(screen.getByText("Collegato")).toBeInTheDocument();
     const level = screen.getByText("Livello margine").closest("article")!;
     expect(level.textContent).toContain("N/D");
+    const accountType = screen.getByText("Tipo conto").closest("article")!;
+    expect(accountType.textContent).toContain("N/D");
+    expect(accountType.textContent).toContain("modalità conto non restituita");
     expect(screen.getByText(/0 ordini pendenti/)).toBeInTheDocument();
   });
   it("dopo la verifica MT5 mostra la diagnostica senza credenziali", async () => {
@@ -765,6 +768,48 @@ describe("MetaTrader 5 in sola lettura", () => {
   const demoState = {api_version: "1", context: "demo", positions: [], orders: [], trades: [],
     automation: {state: "STOPPED", context: "demo"}, connection: {status: "local", reason: "Local ledger"},
     account: {cash: 10000, equity: 10000, initial_cash: 10000, currency: "USD", source: "local-simulation"}};
+  it("mostra l'unità prezzo N/D con il motivo se l'API MT5 non fornisce la valuta dello strumento", async () => {
+    withRoutes({
+      "/state": mt5State(99.81, "USD"),
+      "/market": {
+        api_version: "1",
+        context: "mt5",
+        symbol: "XAUUSD",
+        interval: "1Day",
+        status: "ready",
+        source: "MetaTrader 5 terminal",
+        bars: [],
+        quote: null,
+        metadata: {},
+      },
+    });
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+
+    expect(await screen.findByText(/l'API MT5 non restituisce un metadata\.price_currency valido/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "XAUUSD / N/D" })).toBeInTheDocument();
+  });
+  it("usa solo il codice valuta prezzo valido restituito nei metadati MT5", async () => {
+    withRoutes({
+      "/state": mt5State(99.81, "USD"),
+      "/market": {
+        api_version: "1",
+        context: "mt5",
+        symbol: "XAUUSD",
+        interval: "1Day",
+        status: "ready",
+        source: "MetaTrader 5 terminal",
+        bars: [],
+        quote: null,
+        metadata: { price_currency: "GBP" },
+      },
+    });
+    render(<App />);
+    await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
+
+    expect(await screen.findByRole("heading", { name: "XAUUSD / GBP" })).toBeInTheDocument();
+    expect(screen.queryByText(/price_currency valido/)).not.toBeInTheDocument();
+  });
   it("schermata unica: avviso ordini disabilitati e arresto di emergenza sempre visibili", async () => {
     withRoutes({"/state?context=demo": demoState, "/automation": demoState});
     render(<App />);
@@ -828,7 +873,9 @@ describe("MetaTrader 5 in sola lettura", () => {
     await waitFor(() => expect(balance.textContent?.replace(/\s/g, " ")).toContain("2.534,18 €"));
     expect(screen.getByText("Equity").closest("article")!.textContent?.replace(/\s/g, " ")).toContain("2.535,68 €");
     expect(screen.getByText("Broker Ltd")).toBeInTheDocument();
-    expect(screen.getByText("Demo (verificato dal terminale)")).toBeInTheDocument();
+    const accountType = screen.getByText("Tipo conto").closest("article")!;
+    expect(accountType.textContent).toContain("Demo");
+    expect(accountType.textContent).toContain("Modalità Demo verificata dal terminale MT5");
     expect(screen.queryByText(/10\.000,00/)).not.toBeInTheDocument();
     expect(fetcher.mock.calls.some(([url]) => String(url).includes("/market?context=mt5") && String(url).includes("symbol=XAUUSD"))).toBe(true);
   });

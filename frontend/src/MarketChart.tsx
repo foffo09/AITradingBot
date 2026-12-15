@@ -143,10 +143,19 @@ export default function MarketChart({
       });
     }
   };
+  const indicatorUnit = (indicator: Indicator) => {
+    const declared = indicator.unit.trim();
+    if (declared && declared !== "N/D") return declared;
+    return indicator.pane === "price" ||
+      indicator.pane === "macd" ||
+      indicator.pane === "atr"
+      ? priceUnit
+      : "N/D";
+  };
   return (
     <div className="chart-section">
       <fieldset className="chart-toolbar"><legend>Indicatori Python · solo analisi</legend>
-        {indicators.map(i => <label key={i.id}><input type="checkbox" checked={enabled.includes(i.id)} onChange={e=>setEnabled(current=>e.target.checked ? [...current,i.id] : current.filter(id=>id!==i.id))}/>{i.label} · {i.method} · {i.unit}</label>)}
+        {indicators.map(i => <label key={i.id}><input type="checkbox" checked={enabled.includes(i.id)} onChange={e=>setEnabled(current=>e.target.checked ? [...current,i.id] : current.filter(id=>id!==i.id))}/>{i.label} · {i.method} · {indicatorUnit(i)}</label>)}
         {!indicators.length && <span>Indicatori N/D</span>}
       </fieldset>
       <div className="chart-toolbar">
