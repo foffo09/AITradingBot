@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
-# Refuses the push unless the full suite is green (contratto chiusura V1, 2.7 and 4.9).
-# Enable once per checkout:  git config extensions.worktreeConfig true && git config --worktree core.hooksPath .githooks
+# Optional: refuses to push agents/claude-v1-review-20261124 unless the full suite is green.
+# Not enabled automatically (core.hooksPath would be shared by every worktree of the repository); the normal path
+# is scripts/push_verificato.sh. Other branches are never checked by this hook.
 set -euo pipefail
-if ! "$(git rev-parse --show-toplevel)/scripts/verifica.sh" > /tmp/aitb-pre-push.log 2>&1; then
-  tail -30 /tmp/aitb-pre-push.log >&2
-  echo "PUSH RIFIUTATO: suite non verde (log completo in /tmp/aitb-pre-push.log)." >&2
+branch_pushed=0
+while read -r _local _sha remote_ref _remote_sha; do
+  [ "$remote_ref" = "refs/heads/agents/claude-v1-review-20261124" ] && branch_pushed=1
+done
+[ "$branch_pushed" = 1 ] || exit 0
+log="$(mktemp -t aitb-pre-push.XXXXXX)"
+if ! "$(git rev-parse --show-toplevel)/scripts/verifica.sh" > "$log" 2>&1; then
+  tail -30 "$log" >&2
+  echo "PUSH RIFIUTATO: suite non verde (log completo in $log)." >&2
   exit 1
 fi

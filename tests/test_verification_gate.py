@@ -1,4 +1,4 @@
-"""Chiusura V1, 4.9: the verification script stops at the first error and the pre-push hook refuses a red suite."""
+"""Chiusura V1, 4.9: verification stops at the first error; pushing goes through a green suite only."""
 from pathlib import Path
 import os
 import subprocess
@@ -6,22 +6,33 @@ import subprocess
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+REF = 'refs/heads/agents/claude-v1-review-20261124'
 
 
-def test_verification_script_is_fail_fast():
-    text = (ROOT / 'scripts/verifica.sh').read_text(encoding='utf-8')
-    assert 'set -euo pipefail' in text and '-x' in text  # pytest stops at the first failure too
+def test_verification_and_push_scripts_are_fail_fast():
+    verify = (ROOT / 'scripts/verifica.sh').read_text(encoding='utf-8')
+    push = (ROOT / 'scripts/push_verificato.sh').read_text(encoding='utf-8')
+    assert 'set -euo pipefail' in verify and ' -x' in verify
+    assert 'set -euo pipefail' in push and push.index('./scripts/verifica.sh') < push.index('git push')
+    assert '--force' not in push and ' -f' not in push
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='bash hook')
-def test_pre_push_hook_refuses_when_verification_fails(tmp_path):
+def test_pre_push_hook_refuses_a_red_suite_only_for_this_branch(tmp_path):
+    # Never let git variables from an outer `git push` reach `git init` (it would rewrite the outer repository).
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     repo = tmp_path / 'repo'
     (repo / 'scripts').mkdir(parents=True)
-    (repo / 'scripts/verifica.sh').write_text('#!/usr/bin/env bash\necho red; exit 1\n', encoding='utf-8')
-    (repo / 'scripts/verifica.sh').chmod(0o755)
-    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    script = repo / 'scripts/verifica.sh'
+    script.write_text('#!/usr/bin/env bash\necho red; exit 1\n', encoding='utf-8')
+    script.chmod(0o755)
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True, env=env)
     hook = ROOT / '.githooks/pre-push'
-    refused = subprocess.run(['bash', str(hook)], cwd=repo, capture_output=True, text=True)
+
+    def push(ref):
+        return subprocess.run(['bash', str(hook)], cwd=repo, input=f'refs/heads/x 1 {ref} 0\n', capture_output=True, text=True, env=env)
+    refused = push(REF)
     assert refused.returncode == 1 and 'PUSH RIFIUTATO' in refused.stderr
-    (repo / 'scripts/verifica.sh').write_text('#!/usr/bin/env bash\nexit 0\n', encoding='utf-8')
-    assert subprocess.run(['bash', str(hook)], cwd=repo).returncode == 0
+    assert push('refs/heads/other').returncode == 0, 'other branches are not checked'
+    script.write_text('#!/usr/bin/env bash\nexit 0\n', encoding='utf-8')
+    assert push(REF).returncode == 0
