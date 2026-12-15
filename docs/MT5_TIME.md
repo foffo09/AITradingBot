@@ -33,6 +33,36 @@ Dati reali dal Windows del proprietario:
 
   W1 e MN1 andavano oltre il limite di 5 s alla prima lettura dello storico: corretto, vedi sotto.
 
+## Causa del +3835 s del 4/12
+Lo scarto grezzo è *ora del tick − UTC del PC*. Su un tick che avanza vale *offset del server + sfasamento del PC*.
+Su un tick fermo vale invece *offset − età del tick*.
+
+Il 10/12, con tick vivi, sullo stesso server sono stati misurati +7200 s (UTC+2) con residuo 0 e PC allineato. Il 4/12
+il codice non controllava se il tick si muoveva. 3835 s è compatibile con UTC+2 e un tick vecchio di 3365 s (circa
+56 minuti). Non è compatibile con UTC+1 più 235 s di orologio, perché il PC risultava allineato all'ora di rete.
+
+Questa resta la spiegazione più probabile, non una prova. La conferma arriva dalla diagnostica Windows
+(`scripts/windows_diagnostica.ps1`, controlli `T-…`): per ogni simbolo separa
+- ora locale di Windows e UTC;
+- scarto grezzo del tick, offset al quarto d'ora e residuo;
+- ora del server;
+- distanza della candela M1 in corso dall'ora del server (deve stare tra −60 e 0 s);
+- se il tick si stava muovendo;
+- lo sfasamento del PC letto da `w32tm`.
+
+## Soglie configurabili
+| Cosa | Dove | Predefinito | Note |
+|---|---|---|---|
+| Sfasamento massimo dell'orologio | `MT5_MAX_CLOCK_SKEW_SECONDS` | 60 s | da 1 a 450 s; oltre, i segnali sono bloccati |
+| Spread massimo rispetto al prezzo | `MT5_MAX_SPREAD_PRICE` | 0,001 (0,1%) | da 0,0001 a 0,01. È una scelta non validata su un broker reale; la diagnostica mostra lo spread reale (`S-…`) da confrontare |
+| Spread massimo rispetto alla volatilità | `MAX_SPREAD_ATR` nel codice | 0,5 × ATR14 | |
+| Età massima dell'offset salvato | `STORED_CLOCK_MAX_AGE_S` nel codice | 31 giorni | poi a mercato chiuso le candele sono N/D |
+| Semaforo eventi | `config/eventi.json` | OPERARE | file mancante, malformato o illeggibile = BLOCCO |
+| Limiti di rischio | `config/risk_limits.json` | 1% / 3% / 3% | file mancante o non valido = valori predefiniti, mai più larghi |
+
+Le variabili d'ambiente si impostano prima dell'avvio, per esempio `$env:MT5_MAX_SPREAD_PRICE = '0.002'` in PowerShell.
+Un valore fuori dai limiti viene ignorato e si usa quello predefinito.
+
 ## Regole che ne seguono
 | Caso | Quotazione | Candele | Segnali |
 |---|---|---|---|

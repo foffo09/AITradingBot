@@ -2,7 +2,8 @@
 
 Branch `agents/claude-v1-review-20261124`, PR #11 (draft). Scadenza indicativa: Natale 2026.
 Aggiornato a ogni fase. Lo stato dettagliato per criterio è in `docs/V1_RELEASE_REPORT.md`; il collaudo
-Windows in `WINDOWS_V1_ACCEPTANCE_TEST.md`.
+Windows in `docs/COLLAUDO_WINDOWS.md` (diagnostica unica `scripts/windows_diagnostica.ps1`).
+Contratto in vigore: `CONTRATTO_CHIUSURA_V1.md` (15/12).
 
 ## Stato al 10 dicembre 2026 — punti del prompt finale
 
@@ -29,7 +30,14 @@ Legenda: FATTO = fatto e provato su Mac o in CI · PARZIALE · NON FATTO · DA P
 | F2 Limiti di frequenza | FATTO | `src/api/rate_limit.py`: login MT5 5 tentativi ogni 5 minuti, connessioni 10/min, sessione 30/min, API 600/min, risposta 429 con Retry-After; `tests/test_security_local.py` (anche: ogni route API senza sessione → 401, Host estraneo → 403, Origin estraneo → 403, token e password mai nei log) |
 | F3 Elenco librerie (scopo, versione, licenza) | FATTO | `THIRD_PARTY_NOTICES.md` con colonna Scopo, generata da `scripts/third_party_notices.py`; licenze di `keyring` e dipendenze verificate dai wheel |
 | G Semaforo eventi, progetto V2 | FATTO | `config/eventi.json` (OPERARE/PRUDENZA/BLOCCO, eventi con orario UTC) letto da `src/risk/events.py`: BLOCCO ferma segnali e verifica rischio, PRUDENZA dimezza il rischio per operazione, file illeggibile = BLOCCO; badge "Eventi" nella barra in alto; `tests/test_events.py`; V2 solo come documento in `docs/PROGETTO_V2.md` |
-| Collaudo Windows finale | DA PROVARE SU WINDOWS | — |
+| H1 Nessun ordine verificato nel codice | FATTO | `tests/test_no_orders.py`: scansione di tutto il repository, elenco consentito vuoto |
+| H2 Conto reale lungo tutto il flusso | FATTO su Mac · DA PROVARE SU WINDOWS | rifiutato in aggancio, login, quotazioni, candele, rischio, API; l'API MT5 non ha logout: il messaggio dice di cambiare conto in MT5 |
+| H3 File eventi mancante = BLOCCO | FATTO | `tests/test_events.py`; file predefiniti inclusi nel servizio Windows |
+| H4 Soglia spread configurabile | FATTO su Mac · DA PROVARE SU WINDOWS | `MT5_MAX_SPREAD_PRICE` (0,1% predefinito, non validato su broker reale); spread reale nella diagnostica (`S-…`) |
+| H5 Password e keyring | FATTO | `tests/test_mt5_credentials.py`: keyring assente o guasto, nessuna password in log, eccezioni o risposte |
+| H6 Push solo a suite verde | FATTO | `scripts/verifica.sh` (si ferma al primo errore), `scripts/push_verificato.sh`, hook facoltativo `.githooks/pre-push` |
+| H7 Causa dell'offset 3835 s | DA PROVARE SU WINDOWS | ipotesi documentata in `docs/MT5_TIME.md` (tick fermo, UTC+2); conferma dai controlli `T-…` della diagnostica |
+| Collaudo Windows finale | DA PROVARE SU WINDOWS | `docs/COLLAUDO_WINDOWS.md`, `scripts/windows_diagnostica.ps1` |
 
 ## Fase 0 — analisi (9/12)
 - **Architettura:**

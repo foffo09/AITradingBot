@@ -981,3 +981,24 @@ Revisione indipendente (14/12): risolti 8 punti segnalati.
 - **Login**: avviso più chiaro sui conti reali.
 
 Suite: 1079 passati, 2 saltati; Vitest 101; smoke PASS.
+
+## 15 dicembre — contratto di chiusura V1 (Claude Code, Mac)
+
+- **Sincronizzazione:** fetch e pull --rebase dei 6 commit del proprietario (design system, documentazione, errori del launcher), nessun conflitto.
+- **Sezione 4:**
+  - eventi mancanti = BLOCCO, con i file predefiniti inclusi nel servizio Windows;
+  - scansione anti-ordini di tutto il repository;
+  - conto reale rifiutato lungo tutto il flusso;
+  - soglia di spread configurabile (`MT5_MAX_SPREAD_PRICE`);
+  - test su keyring assente o guasto;
+  - limitatore con memoria limitata;
+  - test sull'ora legale a mercato chiuso;
+  - `scripts/verifica.sh` e `scripts/push_verificato.sh`.
+- **Incidente:**
+  - Il primo test dell'hook pre-push ha eseguito `git init` con le variabili `GIT_*` ereditate da `git push`. Questo ha impostato `core.bare=true` nella configurazione condivisa del repository: git non funzionava più in questo worktree.
+  - Ho ripristinato a mano `core.bare=false` e rimosso `extensions.worktreeConfig`, aggiunto da me. Verificato il funzionamento del repository principale e dei 4 worktree.
+  - Ora il test elimina le variabili `GIT_*` e l'hook non viene attivato via configurazione condivisa.
+- **Sezione 5:**
+  - `scripts/windows_diagnostica.ps1` + `.py`: report unico con ID, esito OK / KO / NON ESEGUITO e valore. Su Mac la parte del servizio passa senza KO.
+  - Nuova procedura in `docs/COLLAUDO_WINDOWS.md`.
+  - Causa probabile del +3835 s documentata in `docs/MT5_TIME.md`.
