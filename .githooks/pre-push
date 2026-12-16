@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Optional: refuses to push agents/claude-v1-review-20261124 unless the full suite is green.
+# Optional: refuses to push agents/claude-v2-ricerca-20261216 unless the full suite is green.
 # Not enabled automatically (core.hooksPath would be shared by every worktree of the repository); the normal path
 # is scripts/push_verificato.sh. Other branches are never checked by this hook.
 set -euo pipefail
 branch_pushed=0
 while read -r _local _sha remote_ref _remote_sha; do
-  [ "$remote_ref" = "refs/heads/agents/claude-v1-review-20261124" ] && branch_pushed=1
+  [ "$remote_ref" = "refs/heads/agents/claude-v2-ricerca-20261216" ] && branch_pushed=1
 done
 [ "$branch_pushed" = 1 ] || exit 0
 log="$(mktemp -t aitb-pre-push.XXXXXX)"
