@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-REF = 'refs/heads/agents/claude-v1-review-20261124'
+REF = 'refs/heads/agents/claude-v1.1-20261216'
 
 
 def test_verification_and_push_scripts_are_fail_fast():
