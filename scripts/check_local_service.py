@@ -95,7 +95,7 @@ def main():
             for asset in re.findall(r'src="(/assets/[^"]+\.js)"', page):
                 with opener.open(urllib.request.Request(origin + asset, headers={'Origin': origin}), timeout=10) as response:
                     bundle += response.read().decode('utf-8')
-            for text in ('Invio ordini disabilitato', 'Arresto di emergenza', 'Strategie e backtest', 'Diagnostica e connessioni'):
+            for text in ('Invio ordini disabilitato', 'Arresto di emergenza', 'Strategie e backtest', 'Connessioni e diagnostica MT5'):
                 assert text in bundle, f'UI bundle without {text!r}'
             signals = request('signals/mt5?symbol=XAUUSD&interval=1Hour')
             assert signals['order_submission'] == 'disabled' and signals['status'] == 'unavailable' and signals['signals'] == []

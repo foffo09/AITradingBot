@@ -1039,3 +1039,10 @@ Suite: 1079 passati, 2 saltati; Vitest 101; smoke PASS.
     Equity, Spread, Slippage, Buying power (sono i termini usati dal terminale MT5); limiti 1% / 3% mostrati prima
     della lettura in `Mt5Risk` (comportamento della V1, coincidono col file).
 - Stato: in collaudo · responsabile: direttore · prossimo passo: CI verde, `COLLAUDO RICHIESTO`, controllo visivo.
+- **CI rossa su `19e0afe`, due cause mie:**
+  - il controllo HTTP cercava il vecchio titolo "Diagnostica e connessioni" nel pacchetto dell'interfaccia;
+  - `git diff --check` leggeva i PDF come testo.
+
+  Correzioni: titolo aggiornato in `scripts/check_local_service.py`, `*.pdf binary` in `.gitattributes`.
+  `scripts/verifica.sh` ora esegue anche la build, il controllo HTTP e il controllo degli spazi sull'intero branch,
+  come la CI.
