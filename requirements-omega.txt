@@ -1,5 +1,5 @@
 -r requirements.txt
 uvicorn==0.54.0
 uvloop==0.22.1; sys_platform != 'win32'
-hyperliquid-python-sdk==0.24.0
+hyperliquid-python-sdk==0.24.1
 eth-account==0.13.7
