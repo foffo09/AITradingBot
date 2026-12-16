@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import zlib
 
 import numpy as np
 import pandas as pd
@@ -17,20 +18,25 @@ def generate_demo_prices(
     if periods <= 0:
         raise ValueError("periods must be positive")
 
-    rng = np.arange(periods)
-    noise = np.random.default_rng(42).normal(0.0, volatility, periods)
-    trend = rng * drift
-    prices = start_price * (1.0 + (trend / 100.0) + noise)
+    # Deterministic per symbol: a fixed seed made every instrument show the same fake series.
+    random = np.random.default_rng(zlib.crc32(symbol.encode('utf-8')))
+    # Geometric random walk: each candle opens at the previous close, so the series is continuous.
+    close = start_price * np.exp(np.cumsum(drift + random.normal(0.0, volatility, periods)))
+    open_ = np.concatenate(([start_price], close[:-1]))
+    wick = np.abs(random.normal(0.0, volatility / 2, (2, periods)))
+    high = np.maximum(open_, close) * (1 + wick[0])
+    low = np.minimum(open_, close) * (1 - wick[1])
+    volume = random.integers(800, 5000, periods)
 
     dates = pd.date_range(end=datetime.now(timezone.utc) - timedelta(days=1), periods=periods, freq="D")
     df = pd.DataFrame({
         "symbol": symbol,
         "timestamp": dates,
-        "close": prices,
-        "open": prices * (1 - 0.003),
-        "high": prices * (1 + 0.008),
-        "low": prices * (1 - 0.008),
-        "volume": 1000 + (rng * 12).astype(int),
+        "close": close,
+        "open": open_,
+        "high": high,
+        "low": low,
+        "volume": volume,
     })
     df["timestamp"] = pd.to_datetime(df["timestamp"])
     df = df.sort_values("timestamp").reset_index(drop=True)

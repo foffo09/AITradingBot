@@ -1,0 +1,6 @@
+{
+  "_note": "Limiti di rischio V1 (frazioni del capitale/equity). Modificabili dal proprietario; l'app non li aumenta da sola.",
+  "per_trade": 0.01,
+  "total_open": 0.03,
+  "daily_loss": 0.03
+}

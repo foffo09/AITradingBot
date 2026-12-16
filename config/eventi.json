@@ -1,0 +1,8 @@
+{
+  "_nota": "Semaforo eventi modificabile a mano. stato: OPERARE, PRUDENZA o BLOCCO. Gli eventi (orari in UTC, ISO 8601) alzano il livello solo mentre sono in corso. PRUDENZA dimezza il rischio per operazione; BLOCCO ferma segnali e verifica rischio. Il file non invia mai ordini.",
+  "stato": "OPERARE",
+  "motivo": "",
+  "eventi": [
+    {"inizio": "2026-01-01T00:00:00Z", "fine": "2026-01-01T00:00:01Z", "livello": "PRUDENZA", "descrizione": "Esempio già scaduto: sostituiscilo con un evento reale (es. NFP USA)"}
+  ]
+}

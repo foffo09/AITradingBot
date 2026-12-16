@@ -1,0 +1,4 @@
+# Reviewed 9 Dec 2026: fixed UUIDs used as idempotency keys in frontend test fixtures, not credentials.
+f65be2dd1e09fabcbb4638dd1018560abd39b962:frontend/src/api.test.ts:generic-api-key:236
+786649e363e934584a3da92cfb89ed550dbc27d2:frontend/src/App.test.tsx:generic-api-key:485
+786649e363e934584a3da92cfb89ed550dbc27d2:frontend/src/App.test.tsx:generic-api-key:496

@@ -1,0 +1,70 @@
+:root,
+[data-theme="light"] {
+  --ds-color-background: #f7f5fc;
+  --ds-color-surface: #ffffff;
+  --ds-color-surface-muted: #f2effa;
+  --ds-color-border: #e8e4f0;
+  --ds-color-text: #242238;
+  --ds-color-text-muted: #77748b;
+  --ds-color-accent: #7644df;
+  --ds-color-accent-contrast: #ffffff;
+  --ds-color-accent-muted: #eee7fc;
+  --ds-color-positive: #23845b;
+  --ds-color-positive-muted: #e7f5ed;
+  --ds-color-warning: #9c6710;
+  --ds-color-warning-muted: #fff3d8;
+  --ds-color-negative: #c34c5b;
+  --ds-color-negative-muted: #fdecef;
+  --ds-color-neutral: #64627a;
+  --ds-color-neutral-muted: #eeedf3;
+
+  --ds-space-1: 0.25rem;
+  --ds-space-2: 0.5rem;
+  --ds-space-3: 0.75rem;
+  --ds-space-4: 1rem;
+  --ds-space-5: 1.5rem;
+  --ds-space-6: 2rem;
+  --ds-space-7: 2.5rem;
+  --ds-space-8: 3rem;
+
+  --ds-font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ds-font-size-xs: 0.6875rem;
+  --ds-font-size-sm: 0.8125rem;
+  --ds-font-size-md: 0.9375rem;
+  --ds-font-size-lg: 1.125rem;
+  --ds-font-size-xl: 1.5rem;
+  --ds-font-size-2xl: 1.875rem;
+  --ds-line-height: 1.5;
+
+  --ds-radius-sm: 0.375rem;
+  --ds-radius-md: 0.625rem;
+  --ds-radius-lg: 0.875rem;
+  --ds-radius-pill: 999px;
+
+  --ds-shadow-sm: 0 1px 3px rgb(34 24 61 / 7%);
+  --ds-shadow-md: 0 8px 24px rgb(34 24 61 / 9%);
+  --ds-sidebar-width: 14.5rem;
+}
+
+[data-theme="dark"] {
+  --ds-color-background: #0c111b;
+  --ds-color-surface: #141c2b;
+  --ds-color-surface-muted: #1b2638;
+  --ds-color-border: #29354a;
+  --ds-color-text: #e7edf8;
+  --ds-color-text-muted: #94a0b5;
+  --ds-color-accent: #ad98ff;
+  --ds-color-accent-contrast: #171326;
+  --ds-color-accent-muted: #30284b;
+  --ds-color-positive: #54d2a9;
+  --ds-color-positive-muted: #173a35;
+  --ds-color-warning: #f2c56f;
+  --ds-color-warning-muted: #40351e;
+  --ds-color-negative: #f08a9a;
+  --ds-color-negative-muted: #402631;
+  --ds-color-neutral: #c1bfd0;
+  --ds-color-neutral-muted: #2a2d3b;
+
+  --ds-shadow-sm: 0 1px 3px rgb(0 0 0 / 22%);
+  --ds-shadow-md: 0 8px 24px rgb(0 0 0 / 28%);
+}
