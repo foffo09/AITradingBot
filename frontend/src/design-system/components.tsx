@@ -190,18 +190,31 @@ export function CollapsiblePanel({
   title,
   children,
   defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  id,
 }: {
   title: ReactNode;
   children: ReactNode | (() => ReactNode);
   defaultOpen?: boolean;
+  /** Controlled mode: the host decides when the panel is open (e.g. a link that opens it). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  id?: string;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [ownOpen, setOwnOpen] = useState(defaultOpen);
+  const open = controlledOpen ?? ownOpen;
 
   return (
     <details
+      id={id}
       className="ds-collapsible"
       open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => {
+        const next = event.currentTarget.open;
+        setOwnOpen(next);
+        if (next !== open) onOpenChange?.(next);
+      }}
     >
       <summary className="ds-collapsible__summary">{title}</summary>
       {open && (

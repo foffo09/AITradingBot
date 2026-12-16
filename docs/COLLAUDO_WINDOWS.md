@@ -114,10 +114,12 @@ Installa, avvia "AITradingBot" dal menu Start e ripeti la checklist.
 | C4 | Segnali e costi | Una riga per strategia, con la scritta "invio ordini disabilitato" |
 | C5 | Arresto di emergenza | Premuto, compare "Automazione ferma" |
 | C6 | Finestra stretta | Ridimensionando la finestra, nessun testo sovrapposto |
+| C7 | Pagina unica (V1.1) | Le voci Conto, Grafico, Segnali, Rischio, Backtest e Stato portano alla sezione giusta; Backtest apre il suo pannello |
+| C8 | Animazioni (V1.1) | Leggere, mai sopra grafico o numeri; in Stato → Impostazioni → Animazioni "Disattivate" si fermano, anche dopo il riavvio |
 
 ## 9. Cosa incollare a Claude
 
 1. Il contenuto dei due file `.txt` dei passi 4 e 5.
 2. Le ultime righe di pytest e la riga "Tests" di Vitest.
-3. La checklist C1–C6, con OK o KO e una frase per ogni KO.
+3. La checklist C1–C8, con OK o KO e una frase per ogni KO.
 4. Facoltativo: l'hash dell'installer.

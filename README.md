@@ -13,10 +13,11 @@ Streamlit è stato dismesso: il motivo di ogni rimozione è in
 
 ## Sezioni dell'applicazione
 
-Panoramica, Mercati (grafico candlestick con volume, indicatori, intervalli), Watchlist,
-Segnali (proposta analitica, mai un ordine), Portafoglio (ledger virtuale Demo/Simulazione),
-Storico, Backtesting (backtest e walk-forward fuori campione), Automazione (solo dry-run),
-Connessioni (Alpaca Paper / MT5 in sola lettura), Stato sistema, Impostazioni.
+Una sola pagina (V1.1), con sei sezioni raggiungibili dalla barra laterale: **Conto** (metriche, posizioni;
+ledger virtuale Demo/Simulazione, ordini e storico in un pannello), **Grafico** (candlestick con volume, indicatori,
+intervalli; Watchlist sotto il grafico), **Segnali** (proposta analitica, mai un ordine), **Rischio** (lotto massimo
+con MT5 Demo), **Backtest** (backtest e walk-forward fuori campione) e **Stato** (automazione solo dry-run,
+connessioni Alpaca Paper / MT5 in sola lettura, stato sistema, impostazioni).
 
 Il selettore **Contesto** separa: **Demo** (prezzi sintetici dichiarati, ledger proprio),
 **Simulazione** (secondo ledger con capitale separato), **Alpaca Paper** (sola lettura,

@@ -44,21 +44,16 @@ const contexts: Record<Context, string> = {
   paper: "Alpaca Paper",
   mt5: "MetaTrader 5",
 };
-const pages = [
-  "Panoramica",
-  "Mercati",
-  "Watchlist",
-  "Segnali",
-  "Portafoglio",
-  "Storico",
-  "Backtesting",
-  "Automazione",
-  "Connessioni",
-  "Stato sistema",
-  "Impostazioni",
+// V1.1: one page; the sidebar only scrolls to a section (and opens its panel when the section is collapsed).
+const sections = [
+  { id: "conto", label: "Conto", icon: "◈" },
+  { id: "grafico", label: "Grafico", icon: "⌁" },
+  { id: "segnali", label: "Segnali", icon: "↗" },
+  { id: "rischio", label: "Rischio", icon: "▣" },
+  { id: "backtest", label: "Backtest", icon: "▥", panel: "pannello-backtest" },
+  { id: "stato", label: "Stato", icon: "◉" },
 ] as const;
-type Page = (typeof pages)[number];
-const icons = ["◈", "⌁", "☰", "↗", "▣", "◷", "▥", "▷", "⇄", "◉", "⚙"];
+type Section = (typeof sections)[number]["id"];
 function saved(key: string, fallback: string) {
   try {
     return localStorage.getItem(key) ?? fallback;
@@ -807,7 +802,7 @@ function Mt5Signals({ symbol, interval, auto = false }: { symbol: string; interv
     </section>
   );
 }
-function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: string; interval: string }) {
+function Mt5Account({ state }: { state: State | null }) {
   const account = state?.account;
   const connected = state?.connection.status === "connected";
   const currency = typeof account?.currency === "string" ? account.currency : undefined;
@@ -886,7 +881,6 @@ function Mt5Account({ state, symbol, interval }: { state: State | null; symbol: 
           caption={connected ? `${state?.orders.length ?? 0} ordini pendenti` : "N/D: lettura non riuscita"} />
       </div>
       <p className="notice">Valuta del conto: {currency ?? "N/D"} · aggiornato {instant(account?.updated_at)} · nessun ordine può essere inviato.</p>
-      {connected && <Mt5Risk symbol={symbol} interval={interval} />}
     </section>
   );
 }
@@ -1231,11 +1225,6 @@ function SystemPanel({ revision }: { revision: number }) {
   );
 }
 // Mounted only while open: hidden panels make no requests.
-function Collapsible({ title, children }: { title: string; children: () => ReactNode }) {
-  return (
-    <CollapsiblePanel title={title}>{children}</CollapsiblePanel>
-  );
-}
 // Always visible: stops the context's automation. Order submission is disabled anyway; this is the last resort.
 function EmergencyStop({ context, onDone }: { context: Context; onDone: () => void }) {
   const [note, setNote] = useState("");
@@ -1257,7 +1246,9 @@ function EmergencyStop({ context, onDone }: { context: Context; onDone: () => vo
   );
 }
 export default function App() {
-  const [page, setPage] = useState<Page>("Panoramica"),
+  const [active, setActive] = useState<Section>("conto"),
+    [opened, setOpened] = useState<Record<string, boolean>>({}),
+    [motion, setMotion] = useState(() => saved("aitb-motion", "on") === "off" ? "off" : "on"),
     [context, setContext] = useState<Context>("demo"),
     [symbol, setSymbol] = useState("AAPL"),
     [interval, setIntervalValue] = useState("1Day");
@@ -1363,6 +1354,45 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     persist("aitb-theme", theme);
   }, [theme]);
+  useEffect(() => {
+    document.documentElement.dataset.motion = motion;
+    persist("aitb-motion", motion);
+  }, [motion]);
+  const panel = (id: string, title: string, children: () => ReactNode) => (
+    <CollapsiblePanel id={id} title={title} open={!!opened[id]}
+      onOpenChange={(open) => setOpened((all) => ({ ...all, [id]: open }))}>{children}</CollapsiblePanel>
+  );
+  const goTo = (id: Section, openPanel?: string) => {
+    setActive(id);
+    if (openPanel) setOpened((all) => ({ ...all, [openPanel]: true }));
+    // Next task: React has rendered the opened panel. The sticky safety bar grows on narrow windows: land below it.
+    const bar = document.querySelector<HTMLElement>(".topbar")?.offsetHeight ?? 0;
+    document.documentElement.style.setProperty("--safety-bar-height", `${bar}px`);
+    // scrollIntoView is missing in some test DOMs.
+    window.setTimeout(() => {
+      const target = document.getElementById(openPanel ?? id);
+      target?.scrollIntoView?.({
+        behavior: motion === "on" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto",
+        block: "start",
+      });
+      // Keyboard and screen-reader users continue from the section they asked for, not from the sidebar.
+      (target?.querySelector<HTMLElement>(":scope > summary") ?? target)?.focus({ preventScroll: true });
+    }, 0);
+  };
+  // The sidebar and breadcrumb follow the section being read, not only the last click.
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      const first = entries.filter((entry) => entry.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (first) setActive(first.target.id as Section);
+    }, { rootMargin: "-140px 0px -55% 0px" });
+    for (const { id } of sections) {
+      const element = document.getElementById(id);
+      if (element) observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     document.documentElement.dataset.density = density;
     persist("aitb-density", density);
@@ -1535,7 +1565,6 @@ export default function App() {
           />
         </label>
       )}
-      {page !== "Backtesting" && (
         <label>
           Intervallo
           <select
@@ -1562,7 +1591,6 @@ export default function App() {
             ))}
           </select>
         </label>
-      )}
     </div>
   );
   const chart = (
@@ -1645,6 +1673,14 @@ export default function App() {
                   <option value="compact">Compatta</option>
                 </select>
               </label>
+              <label>
+                Animazioni
+                <select value={motion} onChange={(e) => setMotion(e.target.value === "off" ? "off" : "on")}>
+                  <option value="on">Attive</option>
+                  <option value="off">Disattivate</option>
+                </select>
+              </label>
+              <p>Le animazioni sono solo decorative e restano spente se il sistema chiede movimento ridotto.</p>
               <p>
                 Le sole preferenze grafiche sono salvate dal servizio locale su questo dispositivo, anche se cambia la porta. Nessuna
                 credenziale viene conservata qui.
@@ -1693,15 +1729,14 @@ export default function App() {
           </div>
         }
         navigationLabel="WORKSPACE"
-        items={pages.map(
-          (name, index): SidebarItem => ({
-            id: name,
-            label: name,
-            icon: icons[index],
-            trailing:
-              name === "Segnali" ? <i className="nav-dot" /> : undefined,
-            active: page === name,
-            onSelect: () => setPage(name),
+        items={sections.map(
+          ({ id, label, icon, ...rest }): SidebarItem => ({
+            id,
+            label,
+            icon,
+            trailing: id === "segnali" ? <i className="nav-dot" /> : undefined,
+            active: active === id,
+            onSelect: () => goTo(id, "panel" in rest ? rest.panel : undefined),
           }),
         )}
         footer={
@@ -1722,7 +1757,7 @@ export default function App() {
       <div className="workspace">
         <header className="topbar">
           <div className="breadcrumb">
-            Workspace <span>/</span> <b>{page}</b>
+            Terminale <span>/</span> <b>{sections.find((item) => item.id === active)?.label}</b>
           </div>
           <SafetyBar
             ariaLabel="Stato e sicurezza dell'applicazione"
@@ -1773,19 +1808,15 @@ export default function App() {
             end={<EmergencyStop context={context} onDone={refresh} />}
           />
         </header>
-        <main id="main-content" className={page === "Panoramica" ? "overview" : undefined}>
+        <main id="main-content" className="overview single-page">
           <div className="page-heading">
             <div>
               <span className="eyebrow">
                 {contexts[context]} /{" "}
                 {offline ? "Ambiente virtuale" : "Dati reali richiesti"}
               </span>
-              <h1>{page}</h1>
-              <p>
-                {page === "Panoramica"
-                  ? "Mercati, capitale e proposte. Ogni dato conserva la propria origine."
-                  : "Workspace analitico · nessuna autorizzazione implicita a operare."}
-              </p>
+              <h1>Il tuo terminale</h1>
+              <p>Conto, grafico, segnali, rischio, backtest e stato in una sola pagina. Ogni dato conserva la propria origine.</p>
             </div>
             <Button variant="secondary" onClick={refresh} disabled={loading}>
               {loading ? "Aggiornamento…" : "↻ Aggiorna dati"}
@@ -1812,167 +1843,86 @@ export default function App() {
             </span>
             <small>Ultimo tentativo UI {instant(lastRefresh)}</small>
           </div>
-          {page === "Panoramica" && (
-            <>
-              {offline && state && !state.account && (
-                <div className="notice first-run">
-                  Nessun conto virtuale in {contexts[context]}: i valori restano N/D finché non lo crei.
-                  <Button variant="primary" onClick={() => setPage("Portafoglio")}>
-                    Crea conto virtuale →
-                  </Button>
-                </div>
-              )}
-              {context === "mt5" ? <Mt5Account state={state} symbol={symbol} interval={interval} /> : (<>
-              <div className="metrics">
-                <Metric
-                  label="Equity"
-                  value={account?.equity}
-                  currency={accountCurrency}
-                  caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
-                  missingReason={accountMissingReason}
-                />
-                <Metric
-                  label="Liquidità"
-                  value={account?.cash}
-                  currency={accountCurrency}
-                  caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
-                  missingReason={accountMissingReason}
-                />
-                <Metric
-                  label="Capitale iniziale"
-                  value={account?.initial_cash}
-                  currency={accountCurrency}
-                  caption={
-                    offline
-                      ? "Fonte: ledger virtuale del contesto"
-                      : "Solo se fornito dal conto verificato"
-                  }
-                  missingReason={accountMissingReason}
-                />
-                <Metric
-                  label="P/L realizzato"
-                  value={account?.realized_pnl}
-                  currency={accountCurrency}
-                  missingReason={accountMissingReason}
-                />
-              </div>
-              <div className="metrics">
-                <Metric label="P/L cumulativo netto stimato" value={account?.total_pnl} currency={accountCurrency} missingReason={accountMissingReason} />
-                <Metric label="P/L realizzato giornaliero" value={account?.daily_realized_pnl} currency={accountCurrency} caption={`Giorno ${text(account?.pnl_day)} · ${text(account?.pnl_timezone)} · ledger`} missingReason={accountMissingReason} />
-                <Metric label="Esposizione long" value={account?.market_value} currency={accountCurrency} caption="Valorizzazione mark del ledger; disponibile solo se fornita" missingReason={accountMissingReason} />
-                <Metric label="Commissioni sostenute" value={account?.fees} currency={accountCurrency} missingReason={accountMissingReason} />
-                <Metric label="Slippage sostenuto" value={account?.slippage} currency={accountCurrency} missingReason={accountMissingReason} />
-                <Metric label="Spread sostenuto" value={account?.spread} currency={accountCurrency} missingReason={accountMissingReason} />
-              </div>
-              </>)}
-              <div className="analysis-layout">
-                <label>
-                  Larghezza relativa del grafico
-                  <input type="range" disabled={!preferencesReady} min="50" max="75" step="1" value={analysisShare}
-                    onChange={event => {
-                      const value = Number(event.target.value);
-                      if (Number.isInteger(value) && value >= 50 && value <= 75) changePreferences({analysis_width:value});
-                    }} />
-                </label>
-                <output>{analysisShare}%</output>
-              </div>
-              <section className="analysis-grid" aria-label="Analisi di mercato"
-                style={{"--analysis-main": `${analysisShare}fr`, "--analysis-side": `${100-analysisShare}fr`} as CSSProperties}>
-                {chart}
-                {context === "mt5"
-                  ? <Mt5Signals symbol={symbol} interval={interval} auto={state?.connection.status === "connected"} />
-                  : <ProposalPanel proposal={proposal} error={errors.proposal} />}
-              </section>
-              <section className="panel">
-                <div className="panel-heading">
-                  <h2>Posizioni del contesto</h2>
-                  <button
-                    className="text-button"
-                    onClick={() => setPage("Portafoglio")}
-                  >
-                    Apri portafoglio →
-                  </button>
-                </div>
-                <DataTable
-                  label="Posizioni del contesto"
-                  rows={state?.positions}
-                  columns={positionColumns(
-                    priceCurrency,
-                    accountCurrency,
-                    context === "mt5",
-                  )}
-                  empty="Nessuna posizione restituita dal contesto."
-                />
-              </section>
-              <Collapsible title="Strategie e backtest">{() => (<>
-                <Backtesting key={`${context}/${symbol}`} context={context} symbol={symbol} />
-                <WalkForwardPanel key={`wf/${context}/${symbol}`} context={context} symbol={symbol} />
-              </>)}</Collapsible>
-              <Collapsible title="Diagnostica e connessioni">{() => (<>
-                <Connections onChanged={refresh} onConnected={switchContext} />
-                <SystemPanel revision={revision} />
-              </>)}</Collapsible>
-              <Collapsible title="Impostazioni">{() => settingsPanel}</Collapsible>
-            </>
+          {offline && state && !state.account && (
+            <div className="notice first-run">
+              Nessun conto virtuale in {contexts[context]}: i valori restano N/D finché non lo crei.
+              <Button variant="primary" onClick={() => goTo("conto", "pannello-conto")}>
+                Crea conto virtuale →
+              </Button>
+            </div>
           )}
-          {page === "Mercati" && chart}
-          {page === "Segnali" && (
-            <>
-              {selectMarket}
-              {context === "mt5"
-                ? <p className="notice">In contesto MT5, i segnali per strategia sono nella Panoramica, nel riquadro “Segnali · solo analisi”. Qui non vengono prodotte proposte MT5.</p>
-                : <ProposalPanel proposal={proposal} error={errors.proposal} />}
-            </>
-          )}
-          {page === "Portafoglio" && (
-            <>
-              {context === "mt5" ? <Mt5Account state={state} symbol={symbol} interval={interval} /> : (
-              <div className="metrics">
-                <Metric
-                  label="Equity"
-                  value={account?.equity}
-                  currency={accountCurrency}
-                  caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
-                />
-                <Metric
-                  label="Liquidità"
-                  value={account?.cash}
-                  currency={accountCurrency}
-                  caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
-                />
-                <Metric
-                  label="Buying power"
-                  value={account?.buying_power}
-                  currency={accountCurrency}
-                />
-                <Metric
-                  label="P/L non realizzato"
-                  value={account?.unrealized_pnl}
-                  currency={accountCurrency}
-                />
-              </div>
-              )}
-              <LocalLedger
-                key={context}
-                context={context}
-                symbol={symbol}
-                state={state}
-                onChanged={refresh}
+          <section id="conto" tabIndex={-1} className="page-section" aria-labelledby="titolo-conto">
+            <h2 id="titolo-conto" className="section-title">Conto</h2>
+            {context === "mt5" ? <Mt5Account state={state} /> : (<>
+            <div className="metrics">
+              <Metric
+                label="Equity"
+                value={account?.equity}
+                currency={accountCurrency}
+                caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
+                missingReason={accountMissingReason}
               />
-              <section className="panel">
-                <h2>Posizioni</h2>
-                <DataTable
-                  rows={state?.positions}
-                  columns={positionColumns(
-                    priceCurrency,
-                    accountCurrency,
-                    context === "mt5",
-                  )}
-                  empty="Nessuna posizione nel contesto."
+              <Metric
+                label="Liquidità"
+                value={account?.cash}
+                currency={accountCurrency}
+                caption={offline ? `Conto virtuale ${contexts[context]} · non è un saldo broker` : undefined}
+                missingReason={accountMissingReason}
+              />
+              <Metric
+                label="Capitale iniziale"
+                value={account?.initial_cash}
+                currency={accountCurrency}
+                caption={
+                  offline
+                    ? "Fonte: ledger virtuale del contesto"
+                    : "Solo se fornito dal conto verificato"
+                }
+                missingReason={accountMissingReason}
+              />
+              <Metric label="Buying power" value={account?.buying_power} currency={accountCurrency} missingReason={accountMissingReason} />
+              <Metric label="P/L non realizzato" value={account?.unrealized_pnl} currency={accountCurrency} missingReason={accountMissingReason} />
+              <Metric
+                label="P/L realizzato"
+                value={account?.realized_pnl}
+                currency={accountCurrency}
+                missingReason={accountMissingReason}
+              />
+            </div>
+            <div className="metrics">
+              <Metric label="P/L cumulativo netto stimato" value={account?.total_pnl} currency={accountCurrency} missingReason={accountMissingReason} />
+              <Metric label="P/L realizzato giornaliero" value={account?.daily_realized_pnl} currency={accountCurrency} caption={`Giorno ${text(account?.pnl_day)} · ${text(account?.pnl_timezone)} · ledger`} missingReason={accountMissingReason} />
+              <Metric label="Esposizione long" value={account?.market_value} currency={accountCurrency} caption="Valorizzazione mark del ledger; disponibile solo se fornita" missingReason={accountMissingReason} />
+              <Metric label="Commissioni sostenute" value={account?.fees} currency={accountCurrency} missingReason={accountMissingReason} />
+              <Metric label="Slippage sostenuto" value={account?.slippage} currency={accountCurrency} missingReason={accountMissingReason} />
+              <Metric label="Spread sostenuto" value={account?.spread} currency={accountCurrency} missingReason={accountMissingReason} />
+            </div>
+            </>)}
+            <section className="panel">
+              <h3>Posizioni del contesto</h3>
+              <DataTable
+                label="Posizioni del contesto"
+                rows={state?.positions}
+                columns={positionColumns(
+                  priceCurrency,
+                  accountCurrency,
+                  context === "mt5",
+                )}
+                empty="Nessuna posizione restituita dal contesto."
+              />
+            </section>
+            {panel("pannello-conto", context === "mt5" ? "Ordini e storico" : "Conto virtuale, ordini e storico", () => (<>
+              {context !== "mt5" && (
+                <LocalLedger
+                  key={context}
+                  context={context}
+                  symbol={symbol}
+                  state={state}
+                  onChanged={refresh}
                 />
-              </section>
+              )}
               <section className="panel">
-                <h2>Ordini restituiti dal connettore</h2>
+                <h3>Ordini restituiti dal connettore</h3>
                 <p>
                   Ordini e fill restano distinti. L'elenco broker non è una
                   riconciliazione contabile completa.
@@ -1983,44 +1933,74 @@ export default function App() {
                   empty="Nessun ordine restituito dal contesto."
                 />
               </section>
-            </>
-          )}
-          {page === "Storico" && (
-            <section className="panel">
-              <h2>Storico · {contexts[context]}</h2>
-              <p>
-                Solo operazioni restituite dal contesto corrente. Costi assenti
-                restano N/D.
-              </p>
-              <DataTable
-                rows={state?.trades}
-                columns={tradeColumns(priceCurrency)}
-                empty="Nessuna operazione restituita. Lo storico broker può non essere disponibile."
-              />
+              <section className="panel">
+                <h3>Storico · {contexts[context]}</h3>
+                <p>
+                  Solo operazioni restituite dal contesto corrente. Costi assenti
+                  restano N/D.
+                </p>
+                <DataTable
+                  rows={state?.trades}
+                  columns={tradeColumns(priceCurrency)}
+                  empty="Nessuna operazione restituita. Lo storico broker può non essere disponibile."
+                />
+              </section>
+            </>))}
+          </section>
+          <section className="market-section" aria-labelledby="titolo-grafico">
+            <h2 id="titolo-grafico" className="section-title">Grafico e segnali</h2>
+            <div className="analysis-layout">
+              <label>
+                Larghezza relativa del grafico
+                <input type="range" disabled={!preferencesReady} min="50" max="75" step="1" value={analysisShare}
+                  onChange={event => {
+                    const value = Number(event.target.value);
+                    if (Number.isInteger(value) && value >= 50 && value <= 75) changePreferences({analysis_width:value});
+                  }} />
+              </label>
+              <output>{analysisShare}%</output>
+            </div>
+            <section className="analysis-grid" aria-label="Analisi di mercato"
+              style={{"--analysis-main": `${analysisShare}fr`, "--analysis-side": `${100-analysisShare}fr`} as CSSProperties}>
+              <div id="grafico" tabIndex={-1} className="page-section">{chart}</div>
+              <div id="segnali" tabIndex={-1} className="page-section">
+                {context === "mt5"
+                  ? <Mt5Signals symbol={symbol} interval={interval} auto={state?.connection.status === "connected"} />
+                  : <ProposalPanel proposal={proposal} error={errors.proposal} />}
+              </div>
             </section>
-          )}
-          {page === "Backtesting" && (
-            <>
-              {selectMarket}
-              <Backtesting
-                key={`${context}/${symbol}`}
+            {panel("pannello-watchlist", "Watchlist", () => (
+              <Watchlist
                 context={context}
-                symbol={symbol}
+                instruments={instruments}
+                onOpen={(next) => { clear(); setSymbol(next); goTo("grafico"); }}
               />
+            ))}
+          </section>
+          <section id="rischio" tabIndex={-1} className="page-section panel" aria-labelledby="titolo-rischio">
+            <h2 id="titolo-rischio" className="section-title">Rischio</h2>
+            {context === "mt5" && state?.connection.status === "connected"
+              ? <Mt5Risk symbol={symbol} interval={interval} />
+              : <p className="notice">
+                  La verifica del lotto massimo usa i limiti di <code>config/risk_limits.json</code> e serve un conto MT5
+                  Demo collegato: {context === "mt5" ? "MT5 non è collegato." : `il contesto ${contexts[context]} non ha un conto broker.`}
+                  {" "}Il rapporto rendimento / rischio di ogni proposta è nel riquadro Segnali.
+                </p>}
+          </section>
+          <section id="backtest" tabIndex={-1} className="page-section" aria-labelledby="titolo-backtest">
+            <h2 id="titolo-backtest" className="section-title">Backtest</h2>
+            {panel("pannello-backtest", `Strategie e backtest · ${symbol}`, () => (<>
+              <Backtesting key={`${context}/${symbol}`} context={context} symbol={symbol} />
               <WalkForwardPanel key={`wf/${context}/${symbol}`} context={context} symbol={symbol} />
-            </>
-          )}
-          {page === "Automazione" && <Automation key={context} context={context} state={state} onChanged={refresh} />}
-          {page === "Connessioni" && <Connections onChanged={refresh} onConnected={switchContext} />}
-          {page === "Watchlist" && (
-            <Watchlist
-              context={context}
-              instruments={instruments}
-              onOpen={(next) => { clear(); setSymbol(next); setPage("Mercati"); }}
-            />
-          )}
-          {page === "Stato sistema" && <SystemPanel revision={revision} />}
-          {page === "Impostazioni" && settingsPanel}
+            </>))}
+          </section>
+          <section id="stato" tabIndex={-1} className="page-section" aria-labelledby="titolo-stato">
+            <h2 id="titolo-stato" className="section-title">Stato</h2>
+            {panel("pannello-automazione", "Automazione", () => <Automation key={context} context={context} state={state} onChanged={refresh} />)}
+            {panel("pannello-connessioni", "Connessioni e diagnostica MT5", () => <Connections onChanged={refresh} onConnected={switchContext} />)}
+            {panel("pannello-sistema", "Stato sistema", () => <SystemPanel revision={revision} />)}
+            {panel("pannello-impostazioni", "Impostazioni", () => settingsPanel)}
+          </section>
           <footer>
             <span>
               Origine e timestamp sempre espliciti · N/D = dato non disponibile
