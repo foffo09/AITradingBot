@@ -45,8 +45,10 @@ previsioni. Non premere azioni che modificano ledger o automazione; nessun
 segnale autorizza l'invio di ordini. La barra di sicurezza deve restare visibile
 con gli ordini disabilitati e l'automazione ferma.
 
-La Panoramica raccoglie indicatori di conto e mercato, grafico e pannelli
-informativi. Le altre sezioni sono raggiungibili dalla barra laterale. Fonte,
+L'app è una sola pagina con sei sezioni: Conto, Grafico, Segnali, Rischio,
+Backtest e Stato. La barra laterale porta alla sezione scelta e, per Backtest,
+apre il pannello. Watchlist, ordini, storico, automazione, connessioni e
+impostazioni sono pannelli a scomparsa: si aprono cliccando il titolo. Fonte,
 unità, valuta del conto e timestamp vanno letti insieme ai numeri. Se un dato
 manca o non è verificabile, l'interfaccia deve mostrare `N/D` e il motivo:
 non interpretarlo come zero e non sostituirlo con valori del mock di design.

@@ -93,6 +93,20 @@ describe("componenti base del design system", () => {
     expect(renderContent).toHaveBeenCalled();
   });
 
+  it("in modalità controllata il pannello si apre su richiesta dell'host e notifica le modifiche", () => {
+    const onOpenChange = vi.fn();
+    const { rerender } = render(
+      <CollapsiblePanel id="p" title="Host" open={false} onOpenChange={onOpenChange}>{() => "Contenuto"}</CollapsiblePanel>,
+    );
+    expect(screen.queryByText("Contenuto")).not.toBeInTheDocument();
+    rerender(<CollapsiblePanel id="p" title="Host" open onOpenChange={onOpenChange}>{() => "Contenuto"}</CollapsiblePanel>);
+    expect(screen.getByText("Contenuto")).toBeInTheDocument();
+    expect(document.getElementById("p")).toHaveAttribute("open");
+    fireEvent.click(screen.getByText("Host"));
+    fireEvent(document.getElementById("p")!, new Event("toggle"));
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
   it("mantiene semantica nativa per pannello, barra e pulsante", () => {
     const onClick = vi.fn();
     render(

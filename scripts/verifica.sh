@@ -8,5 +8,8 @@ echo "== pytest";    "$PY" -m pytest -q -p no:cacheprovider -x
 echo "== typecheck"; npm run -s typecheck
 echo "== lint";      npm run -s lint
 echo "== vitest";    npx vitest run
-echo "== diff";      git diff --check
+echo "== build";     npm run -s build
+echo "== smoke";     "$PY" -m scripts.check_local_service
+# Same whitespace check as CI: the whole branch against main, not only uncommitted changes.
+echo "== diff";      git diff --check; git diff --check "$(git merge-base origin/main HEAD)" HEAD
 echo "VERIFICA OK"

@@ -1,0 +1,2 @@
+# Binary documents: never diffed as text (git diff --check flagged bytes of PDFs as trailing spaces).
+*.pdf binary

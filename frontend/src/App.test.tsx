@@ -1,7 +1,9 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import App from "./App";
+// V1.1 single page: secondary content lives in collapsible panels, opened by their title.
+const openPanel = (title: string | RegExp) => userEvent.click(screen.getByText(title, { selector: "summary" }));
 vi.mock("./MarketChart", () => ({ default: () => <div>Grafico test</div> }));
 const state = {
   api_version: "1",
@@ -93,7 +95,7 @@ describe("terminale senza dati inventati", () => {
         ? new Response(JSON.stringify({ detail: "Servizio occupato" }), { status: 503 })
         : base(url, init));
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Portafoglio" }));
+    await openPanel(/ordini e storico/i);
     await waitFor(() =>
       expect(screen.getByText(/Stato del conto non disponibile/)).toBeInTheDocument(),
     );
@@ -102,7 +104,7 @@ describe("terminale senza dati inventati", () => {
   it("Paper non espone comandi di ledger locale e conserva errori", async () => {
     render(<App />);
     await userEvent.selectOptions(screen.getByLabelText("Contesto"), "paper");
-    await userEvent.click(screen.getByRole("button", { name: "Portafoglio" }));
+    await openPanel(/ordini e storico/i);
     await waitFor(() =>
       expect(screen.getByText("Paper non configurato")).toBeInTheDocument(),
     );
@@ -196,7 +198,7 @@ describe("terminale senza dati inventati", () => {
         ),
     );
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Backtesting" }));
+    await userEvent.click(screen.getByRole("button", { name: "Backtest" }));
     await userEvent.click(
       screen.getByRole("button", { name: "Esegui backtest" }),
     );
@@ -397,8 +399,9 @@ it("mostra direzione e commissione ingresso del motore senza campi inventati", a
       ),
   );
   render(<App />);
-  await userEvent.click(screen.getByRole("button", { name: "Backtesting" }));
-  expect(screen.queryByLabelText("Intervallo")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Backtest" }));
+  // The chart keeps its own interval selector on the single page; the backtest panel must not offer one.
+  expect(within(document.getElementById("pannello-backtest")!).queryByLabelText("Intervallo")).not.toBeInTheDocument();
   expect(
     screen.getByText(/Intervallo del backtest: 1 giorno/),
   ).toBeInTheDocument();
@@ -474,7 +477,7 @@ it("conserva valuta e unità MT5 e mostra i campi terminale disponibili", async 
   });
   render(<App />);
   await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
-  await userEvent.click(screen.getByRole("button", { name: "Portafoglio" }));
+  await openPanel(/ordini e storico/i);
   expect(await screen.findByText(/^101,00\s€$/)).toBeInTheDocument();
   expect(screen.getByText(/^100,00\s€$/)).toBeInTheDocument();
   expect(screen.getByText("Volume · lotti")).toBeInTheDocument();
@@ -484,7 +487,7 @@ it("conserva valuta e unità MT5 e mostra i campi terminale disponibili", async 
   expect(screen.getByText("10")).toBeInTheDocument();
   expect(screen.getByText("P/L · EUR")).toBeInTheDocument();
   expect(screen.getByText("Prezzo · N/D")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Backtesting" }));
+  await userEvent.click(screen.getByRole("button", { name: "Backtest" }));
   await userEvent.click(
     screen.getByRole("button", { name: "Esegui backtest" }),
   );
@@ -530,7 +533,7 @@ it('mostra metriche contabili già disponibili e dichiara il backtest senza OOS'
   expect(screen.getByText(/^456,00\sUSD$/)).toBeInTheDocument();
   expect(screen.getByText(/^12,00\sUSD$/)).toBeInTheDocument();
   expect(screen.getByText(/^1,20\sUSD$/)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', {name:'Backtesting'}));
+  await userEvent.click(screen.getByRole("button", { name: "Backtest" }));
   expect(screen.getByText(/OOS non eseguito/)).toBeInTheDocument();
 });
 
@@ -548,7 +551,7 @@ it('mostra lo stato dry-run del backend e invia un ciclo esplicito con richiesta
     return original(url, init);
   });
   render(<App />);
-  await userEvent.click(screen.getByRole('button', {name:'Automazione'}));
+  await openPanel("Automazione");
   expect(await screen.findByText('RUNNING')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', {name:'Esegui ciclo dry-run'}));
   expect(await screen.findByText('2')).toBeInTheDocument();
@@ -567,7 +570,7 @@ it('riprende una registrazione incerta dopo rimontaggio conservando quantità e 
     return original(url,init);
   });
   render(<App/>);
-  await userEvent.click(screen.getByRole('button',{name:'Portafoglio'}));
+  await openPanel(/ordini e storico/i);
   await userEvent.click(await screen.findByRole('button',{name:'Riprova registrazione incerta'}));
   await waitFor(()=>expect(posted).toEqual({context:'demo',symbol:'MSFT',side:'sell',quantity:3,idempotency_key:'9d18dcad-e25a-42d7-964a-e8755a3b2a42'}));
   expect(localStorage.getItem('aitb-pending-trade-demo')).toBeNull();
@@ -579,7 +582,7 @@ it('disabilita transizioni dry-run non ammesse dallo stato corrente', async () =
     ? new Response(JSON.stringify({...state,context:'demo',automation:{state:'STOPPED',mode:'dry-run',execution_enabled:false}}))
     : original(url,init));
   render(<App/>);
-  await userEvent.click(screen.getByRole('button',{name:'Automazione'}));
+  await openPanel("Automazione");
   expect(await screen.findByRole('button',{name:'Avvia dry-run'})).toBeEnabled();
   expect(screen.getByRole('button',{name:'Pausa dry-run'})).toBeDisabled();
   expect(screen.getByRole('button',{name:'Esegui ciclo dry-run'})).toBeDisabled();
@@ -709,7 +712,7 @@ describe("pagine aggiunte per la dismissione di Streamlit", () => {
       started_at: "2026-11-24T10:00:00+00:00", uptime_seconds: 12.5, order_submission: "disabled",
       contexts: {demo: {connection: "local", ledger: "absent", automation: "STOPPED"}, paper: {connection: "busy", ledger: "not_applicable", automation: "N/D"}}}});
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Stato sistema" }));
+    await openPanel("Stato sistema");
     await waitFor(() => expect(screen.getByText(/Occupato \(lettura broker in corso\)/)).toBeInTheDocument());
     expect(screen.getByText("Invio ordini: disabilitato")).toBeInTheDocument();
     expect(screen.getByText("Non creato")).toBeInTheDocument();
@@ -720,13 +723,13 @@ describe("pagine aggiunte per la dismissione di Streamlit", () => {
     withRoutes({"/system": {api_version: "1", status: "ready", service_version: "0.1.0", python: "3", platform: "x",
       started_at: "x", uptime_seconds: 1, order_submission: "enabled", contexts: {}}});
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Stato sistema" }));
+    await openPanel("Stato sistema");
     await waitFor(() => expect(screen.getByText(/Risposta del servizio non valida/)).toBeInTheDocument());
   });
   it("Watchlist mostra N/D senza dati e non inventa prezzi", async () => {
     withRoutes({"/watchlist": {api_version: "1", symbols: ["AAPL"], stored: false}});
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Watchlist" }));
+    await openPanel("Watchlist");
     await waitFor(() => expect(screen.getByText("Feed non disponibile")).toBeInTheDocument());
     const row = screen.getByRole("row", { name: /AAPL/ });
     expect(row.textContent).toContain("N/D");
@@ -741,7 +744,7 @@ describe("pagine aggiunte per la dismissione di Streamlit", () => {
         out_of_sample: {return_pct: -0.5, total_trades: 3, max_drawdown_pct: 1.2, sharpe_ratio: null}}],
       excluded: [{train_start: "x", train_end: "x", test_start: "2026-05-01T00:00:00+00:00", test_end: "2026-06-01T00:00:00+00:00", reason: "Nessun trade nel training"}]}});
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Backtesting" }));
+    await userEvent.click(screen.getByRole("button", { name: "Backtest" }));
     await userEvent.click(screen.getByRole("button", { name: "Esegui walk-forward" }));
     await waitFor(() => expect(screen.getByText("3/6")).toBeInTheDocument());
     expect(screen.getByText(/Nessun trade nel training/)).toBeInTheDocument();
@@ -759,7 +762,7 @@ describe("MetaTrader 5 in sola lettura", () => {
   it("un errore di lettura MT5 non viene mostrato come conto vuoto", async () => {
     render(<App />);
     await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
-    await userEvent.click(screen.getByRole("button", { name: "Portafoglio" }));
+    await openPanel(/ordini e storico/i);
     await waitFor(() => expect(screen.getByText(/questo non significa che il conto/)).toBeInTheDocument());
     expect(screen.getByText(/N\/D: lettura non riuscita/)).toBeInTheDocument();
   });
@@ -770,7 +773,7 @@ describe("MetaTrader 5 in sola lettura", () => {
         currency: "EUR", server: "Demo-Server", source: "MetaTrader 5 terminal", updated_at: "2026-11-24T10:00:00+00:00"}}});
     render(<App />);
     await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
-    await userEvent.click(screen.getByRole("button", { name: "Portafoglio" }));
+    await openPanel(/ordini e storico/i);
     await waitFor(() => expect(screen.getByText("Demo-Server")).toBeInTheDocument());
     expect(screen.getByText("Collegato")).toBeInTheDocument();
     const level = screen.getByText("Livello margine").closest("article")!;
@@ -785,7 +788,7 @@ describe("MetaTrader 5 in sola lettura", () => {
       phase: "initialize", error_type: "mt5", mt5_error: [-10005, "IPC timeout"], elapsed_ms: 5003, request_id: "abc123",
       worker: {pid: 4242, executable: "python.exe", python: "3.11.9", startup_ms: 7300}, at: "2026-11-24T10:00:00+00:00"}});
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Connessioni" }));
+    await openPanel("Connessioni e diagnostica MT5");
     await userEvent.click(screen.getByRole("button", { name: "Verifica MetaTrader 5" }));
     await waitFor(() => expect(screen.getByText("Ultimo tentativo MetaTrader 5")).toBeInTheDocument());
     expect(screen.getByText("-10005 · IPC timeout")).toBeInTheDocument();
@@ -846,8 +849,8 @@ describe("MetaTrader 5 in sola lettura", () => {
   it("schermata unica: avviso ordini disabilitati e arresto di emergenza sempre visibili", async () => {
     withRoutes({"/state?context=demo": demoState, "/automation": demoState});
     render(<App />);
-    for (const page of ["Panoramica", "Mercati", "Backtesting", "Connessioni", "Impostazioni"]) {
-      await userEvent.click(screen.getByRole("button", { name: page }));
+    for (const section of ["Conto", "Grafico", "Segnali", "Rischio", "Backtest", "Stato"]) {
+      await userEvent.click(screen.getByRole("button", { name: section }));
       expect(screen.getByText("Invio ordini disabilitato")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Arresto di emergenza/ })).toBeInTheDocument();
     }
@@ -873,7 +876,7 @@ describe("MetaTrader 5 in sola lettura", () => {
     expect(payload).toMatchObject({ context: "mt5", command: "stop" });
     expect(screen.queryByText(/Invalid request parameters/)).not.toBeInTheDocument();
   });
-  it("in MT5 la pagina Segnali rimanda ai segnali della Panoramica senza chiedere proposte", async () => {
+  it("in MT5 la sezione Segnali mostra solo i segnali MT5 di analisi senza chiedere proposte", async () => {
     const original = fetcher.getMockImplementation()!;
     const requests: string[] = [];
     fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -883,7 +886,8 @@ describe("MetaTrader 5 in sola lettura", () => {
     render(<App />);
     await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
     await userEvent.click(screen.getByRole("button", { name: "Segnali" }));
-    expect(await screen.findByText(/In contesto MT5, i segnali per strategia sono nella Panoramica/)).toBeInTheDocument();
+    expect(within(document.getElementById("segnali")!).getByRole("region", { name: "Segnali MT5" })).toBeInTheDocument();
+    expect(within(document.getElementById("segnali")!).queryByText(/Proposta/)).not.toBeInTheDocument();
     expect(requests.some((url) => url.includes("/proposal?context=mt5"))).toBe(false);
   });
   it("traduce in italiano il riepilogo tecnico dell'osservazione MT5", async () => {
@@ -904,9 +908,9 @@ describe("MetaTrader 5 in sola lettura", () => {
   it("schermata unica: pannelli a scomparsa montati solo quando aperti", async () => {
     withRoutes({"/state?context=demo": demoState});
     render(<App />);
-    await screen.findByText("Strategie e backtest");
+    await screen.findByText(/^Strategie e backtest/);
     expect(screen.queryByRole("button", { name: "Esegui backtest" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByText("Strategie e backtest"));
+    await userEvent.click(screen.getByText(/^Strategie e backtest/));
     expect(await screen.findByRole("button", { name: "Esegui backtest" })).toBeInTheDocument();
   });
   it("MT5 agganciato all'avvio dal servizio: la schermata passa da sola a MT5/XAUUSD", async () => {
@@ -922,7 +926,7 @@ describe("MetaTrader 5 in sola lettura", () => {
   it("accesso manuale Demo: invia numero, server e password una volta, poi svuota il campo", async () => {
     withRoutes({"/state?context=demo": demoState, "/state?context=mt5": mt5State(99.81), "/connections/mt5/login": mt5State(99.81)});
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Connessioni" }));
+    await openPanel("Connessioni e diagnostica MT5");
     await userEvent.click(screen.getByText("Accesso manuale (solo conto Demo)"));
     await userEvent.type(screen.getByLabelText("Numero conto"), "5012345");
     await userEvent.type(screen.getByLabelText("Server"), "TenTrade-Server");
@@ -937,10 +941,10 @@ describe("MetaTrader 5 in sola lettura", () => {
     withRoutes({"/state?context=demo": demoState, "/state?context=mt5": mt5State(2534.18), "/connections/mt5": mt5State(2534.18)});
     render(<App />);
     expect(await screen.findAllByText(/^10\.000,00\sUSD$/)).not.toHaveLength(0);
-    await userEvent.click(screen.getByRole("button", { name: "Connessioni" }));
+    await openPanel("Connessioni e diagnostica MT5");
     await userEvent.click(screen.getByRole("button", { name: "Verifica MetaTrader 5" }));
     await waitFor(() => expect((screen.getByLabelText("Contesto") as HTMLSelectElement).value).toBe("mt5"));
-    await userEvent.click(screen.getByRole("button", { name: "Panoramica" }));
+    await userEvent.click(screen.getByRole("button", { name: "Conto" }));
     const balance = (await screen.findByText("Balance")).closest("article")!;
     await waitFor(() => expect(balance.textContent?.replace(/\s/g, " ")).toContain("2.534,18 €"));
     expect(screen.getByText("Equity").closest("article")!.textContent?.replace(/\s/g, " ")).toContain("2.535,68 €");
@@ -984,7 +988,7 @@ describe("MetaTrader 5 in sola lettura", () => {
       source: null, as_of: null, quote: null, metadata: {}, indicators: [], bars: []}});
     render(<App />);
     await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
-    await userEvent.click(screen.getByRole("button", { name: "Mercati" }));
+    await userEvent.click(screen.getByRole("button", { name: "Grafico" }));
     expect(await screen.findByText(/Scaricamento dello storico in corso/)).toBeInTheDocument();
     expect(screen.getByText(/attempt 1\/3/)).toBeInTheDocument();
   });
@@ -1032,7 +1036,7 @@ describe("MetaTrader 5 in sola lettura", () => {
         {time: 1764547200, open: 1.08345, high: 1.08361, low: 1.0834, close: 1.08347, volume: 12}]}});
     render(<App />);
     await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
-    await userEvent.click(screen.getByRole("button", { name: "Mercati" }));
+    await userEvent.click(screen.getByRole("button", { name: "Grafico" }));
     await waitFor(() => expect(screen.getByText(/live quote unavailable/)).toBeInTheDocument());
     expect(screen.getAllByText(/1,08347/).length).toBeGreaterThan(0);
     expect(screen.getByText(/^Bid N\/D/)).toBeInTheDocument();
@@ -1046,7 +1050,7 @@ describe("MetaTrader 5 in sola lettura", () => {
       bars: [{time: 1765447200, open: 2650, high: 2652, low: 2649, close: 2651, volume: 10}]}});
     render(<App />);
     await userEvent.selectOptions(screen.getByLabelText("Contesto"), "mt5");
-    await userEvent.click(screen.getByRole("button", { name: "Mercati" }));
+    await userEvent.click(screen.getByRole("button", { name: "Grafico" }));
     expect(await screen.findByText(/Ora server MT5: UTC\+2 NON VERIFICATA .*segnali bloccati/)).toBeInTheDocument();
   });
 });
@@ -1057,4 +1061,36 @@ it("guida alla creazione del conto virtuale invece di mostrare solo N/D", async 
   expect(screen.getByText(/Nessun conto virtuale in Demo/)).toBeInTheDocument();
   await userEvent.click(go);
   expect(await screen.findByRole("button", { name: "Crea conto virtuale" })).toBeInTheDocument();
+});
+
+describe("V1.1 pagina unica", () => {
+  it("la barra laterale porta alle sei sezioni della stessa pagina, senza le vecchie pagine", async () => {
+    render(<App />);
+    const nav = screen.getByRole("navigation");
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(
+      ["◈Conto", "⌁Grafico", "↗Segnali", "▣Rischio", "▥Backtest", "◉Stato"],
+    );
+    for (const id of ["conto", "grafico", "segnali", "rischio", "backtest", "stato"])
+      expect(document.getElementById(id)).toBeInTheDocument();
+    for (const old of ["Panoramica", "Portafoglio", "Mercati", "Watchlist", "Automazione"])
+      expect(within(nav).queryByRole("button", { name: old })).not.toBeInTheDocument();
+    await userEvent.click(within(nav).getByRole("button", { name: "Backtest" }));
+    expect(document.getElementById("pannello-backtest")).toHaveAttribute("open");
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector("#pannello-backtest > summary")));
+    await userEvent.click(within(nav).getByRole("button", { name: "Rischio" }));
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("rischio")));
+  });
+  it("le animazioni si spengono dalle impostazioni e la scelta resta salvata", async () => {
+    render(<App />);
+    expect(document.documentElement.dataset.motion).toBe("on");
+    await openPanel("Impostazioni");
+    await userEvent.selectOptions(screen.getByLabelText("Animazioni"), "off");
+    expect(document.documentElement.dataset.motion).toBe("off");
+    expect(localStorage.getItem("aitb-motion")).toBe("off");
+  });
+  it("il rischio senza MT5 collegato spiega perché il lotto non è calcolato", async () => {
+    render(<App />);
+    expect(within(document.getElementById("rischio")!).getByText(/il contesto Demo non ha un conto broker/)).toBeInTheDocument();
+    expect(within(document.getElementById("rischio")!).queryByRole("button", { name: /Verifica rischio/ })).not.toBeInTheDocument();
+  });
 });

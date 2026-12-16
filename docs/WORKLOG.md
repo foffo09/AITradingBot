@@ -1015,3 +1015,34 @@ Suite: 1079 passati, 2 saltati; Vitest 101; smoke PASS.
   - `scripts/windows_diagnostica.ps1` + `.py`: report unico con ID, esito OK / KO / NON ESEGUITO e valore. Su Mac la parte del servizio passa senza KO.
   - Nuova procedura in `docs/COLLAUDO_WINDOWS.md`.
   - Causa probabile del +3835 s documentata in `docs/MT5_TIME.md`.
+
+## 16 dicembre — merge V1 e avvio V1.1 (Claude Code, Mac, direttore)
+
+- **Merge V1:** PR #11 unita in `main` sul commit `bec1354` (merge `797574c`), su approvazione del proprietario
+  in `docs/LINEE_GUIDA_V1.pdf`. Prima: CI 6/6 verde su `bec1354`, verifica locale verde (1119 Python, 123 Vitest),
+  revisione del commit `bec1354` (solo arresto di emergenza in MT5, `execution_enabled=False`).
+- **Branch V1.1:** `agents/claude-v1.1-20261216`, da `main`. Linee guida V1/V2 e riferimento grafico in `docs/`;
+  9 subagenti in `.claude/agents/`; `push_verificato.sh` e hook pre-push sul nuovo branch.
+- **Pagina unica:** la barra laterale ha sei sezioni (Conto, Grafico, Segnali, Rischio, Backtest, Stato) al posto
+  di 11 pagine. Il controllo del rischio MT5 ha una sezione sua; ordini, storico, watchlist, automazione,
+  connessioni, stato sistema e impostazioni sono pannelli a scomparsa.
+- **Animazioni:** solo CSS, spegnibili da Impostazioni, sempre spente con movimento ridotto.
+- **Streamlit (issue #9):** nessun residuo eseguibile. Restano solo l'esclusione dal pacchetto PyInstaller, la voce
+  `.streamlit/` in `.gitignore` (protegge vecchi segreti locali), i test che ne impediscono il ritorno e la
+  documentazione storica.
+- **Revisione e critica:** Codex installato e autenticato ma non raggiungibile da questo ambiente ("workspace routing
+  discovery failed"); non ho allargato i permessi per farlo funzionare. Al suo posto `revisore` e `critico`.
+  - Corretto: la dissolvenza ora tocca solo i titoli, mai grafico e numeri; sezione attiva aggiornata anche
+    scorrendo; scroll sotto la barra di sicurezza anche su finestra stretta (altezza misurata); focus sulla sezione
+    o sul pannello aperto; titolo "Grafico e segnali" con la Watchlist dentro.
+  - Non corretto, motivato: avviso MT5 in cima (l'app passa già da sola a MT5 quando si collega); etichette
+    Equity, Spread, Slippage, Buying power (sono i termini usati dal terminale MT5); limiti 1% / 3% mostrati prima
+    della lettura in `Mt5Risk` (comportamento della V1, coincidono col file).
+- Stato: in collaudo · responsabile: direttore · prossimo passo: CI verde, `COLLAUDO RICHIESTO`, controllo visivo.
+- **CI rossa su `19e0afe`, due cause mie:**
+  - il controllo HTTP cercava il vecchio titolo "Diagnostica e connessioni" nel pacchetto dell'interfaccia;
+  - `git diff --check` leggeva i PDF come testo.
+
+  Correzioni: titolo aggiornato in `scripts/check_local_service.py`, `*.pdf binary` in `.gitattributes`.
+  `scripts/verifica.sh` ora esegue anche la build, il controllo HTTP e il controllo degli spazi sull'intero branch,
+  come la CI.
