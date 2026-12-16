@@ -6,7 +6,7 @@ pytest==9.1.1
 python-dotenv==1.2.4
 # Shared console/provider runtime (also imported during test collection).
 anthropic==2.3.0
-ccxt==4.5.91
+ccxt==4.5.97
 fastapi==0.162.0
 httpx==0.28.1
 ib-insync==0.9.86
